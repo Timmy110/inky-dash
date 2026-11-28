@@ -149,3 +149,34 @@ def test_weather_stats_swap_in_rain_and_pollen(tmp_path, photos, mock_http):
     assert icons == ["sunrise", "sunset", "wind", "humidity", "rain", "uv", "pollen", "air_quality"]
     labels = {i[0]: i[1] for i in Weather()._stat_items(ctx, opts, data)}
     assert labels["uv"] == ctx.t("weather.uv_max")
+
+
+@pytest.mark.parametrize("orientation", ["landscape", "portrait"])
+def test_weather_chart_marks_adverse_weather(tmp_path, photos, mock_http, orientation):
+    from inkydash.screens.weather import Weather
+
+    rs = service(tmp_path, photos, orientation)
+    opts, ctx = rs.options("weather"), rs.context("weather", NOW)
+    data = Weather()._load(ctx, opts, "home")
+    hours = Weather()._hours(data.fc, ctx.now, 24)
+    marks = Weather()._chart_marks(ctx, opts, data.fc, hours)
+    assert marks and all(0 <= m.first <= m.last < 24 for m in marks)
+    first = marks[0].labels[0]
+    assert "~" in first and "h" in first
+    if orientation == "landscape":
+        assert first.split(" ")[0] in {"Thunder", "Snow", "Rain", "Showers", "Fog"}
+    assert rs.render("weather", NOW, "s").image.getextrema()[1] <= 5
+
+    data_off = config_dict(photos)
+    data_off["screens"]["weather"]["blocks"] = {"forecast_alerts": False}
+    data_off["display"] = {"orientation": orientation}
+    cfg = parse_config(data_off)
+    rs2 = RenderService(cfg, Providers(cfg, (tmp_path / "s2")), StateStore(tmp_path / "s2"))
+    assert Weather()._chart_marks(rs2.context("weather", NOW), rs2.options("weather"), data.fc, hours) == []
+
+
+def test_weather_rejects_unknown_alert_kinds(photos):
+    data = config_dict(photos)
+    data["screens"]["weather"]["alert_kinds"] = ["hail"]
+    with pytest.raises(Exception, match="unknown alert kinds"):
+        parse_config(data)

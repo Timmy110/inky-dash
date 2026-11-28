@@ -15,7 +15,7 @@ from datetime import datetime
 
 from PIL import Image, ImageDraw
 
-from inkydash.render.theme import BLACK, RED, WHITE, YELLOW
+from inkydash.render.theme import BLACK, RED, TRANSPARENT, WHITE, YELLOW
 from inkydash.render.widgets import Canvas
 
 RGB = tuple[int, int, int]
@@ -259,11 +259,33 @@ def _smooth(pts: Sequence[tuple[float, float]], steps: int = 6) -> list[tuple[fl
     return out
 
 
+@dataclass(frozen=True)
+class ChartMark:
+    """A bracket over hours `first`..`last` (inclusive) of the hourly chart, with a label.
+
+    `labels` are tried in order (longest first) until one fits next to the marks already
+    placed; when none fits, only the bracket is drawn. Higher `severity` is placed first.
+    """
+
+    first: int
+    last: int
+    code: int | None
+    labels: tuple[str, ...]
+    severity: int = 0
+
+
 def hourly_chart(base: Image.Image, ov: Canvas, box: Box, lk: Look, times: Sequence[datetime],
                  temps: Sequence[float | None], probs: Sequence[float | None],
                  hour_label: Callable[[datetime], str], temp_label: Callable[[float], str],
-                 label_every: int = 2) -> None:
-    """Temperature area (gradient) over precipitation-probability bars, with axis labels."""
+                 label_every: int = 2, marks: Sequence[ChartMark] = ()) -> None:
+    """Temperature area (gradient) over precipitation-probability bars, with axis labels and
+    optional brackets marking adverse weather.
+
+    Each column is centred on its hour. Temperatures are instant values, so they sit on the
+    centre; a probability covers the hour *before* its timestamp (Open-Meteo), so its bar
+    spans from the previous column's centre to its own. Pass one extra probability (for the
+    hour after the last) to fill the final half column.
+    """
     x0, y0, x1, y1 = box
     n = len(times)
     if n < 2:
@@ -276,10 +298,12 @@ def hourly_chart(base: Image.Image, ov: Canvas, box: Box, lk: Look, times: Seque
     # precipitation probability bars (behind)
     bars = Image.new("RGBA", base.size, (0, 0, 0, 0))
     bd = ImageDraw.Draw(bars)
-    for i, p in enumerate(probs):
+    for i, p in enumerate(probs[:n + 1]):
         if p:
             h = ph * min(p, 100) / 100
-            bd.rectangle((px0 + i * col + 1, py1 - h, px0 + (i + 1) * col - 1, py1), fill=(*lk.rain_bar, 255))
+            bx0, bx1 = max(px0, px0 + (i - 0.5) * col + 1), min(px1, px0 + (i + 0.5) * col - 1)
+            if bx1 > bx0:
+                bd.rectangle((bx0, py1 - h, bx1, py1), fill=(*lk.rain_bar, 255))
 
     # temperature area
     vals = [t for t in temps if t is not None]
@@ -321,3 +345,42 @@ def hourly_chart(base: Image.Image, ov: Canvas, box: Box, lk: Look, times: Seque
     for i, t in enumerate(times):
         if i % label_every == 0:
             ov.text((px0 + (i + 0.5) * col, y1), hour_label(t), "jost", 13, lk.fg, anchor="ms")
+    if marks:
+        _chart_marks(base, ov, lk, marks, n, px0, px1, py0, py1, pts)
+
+
+def _chart_marks(base: Image.Image, ov: Canvas, lk: Look, marks: Sequence[ChartMark], n: int,
+                 px0: float, px1: float, py0: float, py1: float, pts: Sequence[tuple[float, float]]) -> None:
+    col = (px1 - px0) / n
+    by = int(py0 + 10)                       # bracket line
+    size, isz, lh = 13, 16, 20                # label text, icon, label height
+    visible = [m for m in marks if m.first < n and m.last >= 0]
+    # an event covers hours first..last+1, measured between column centres
+    spans = {m: (px0 + (max(m.first, 0) + 0.5) * col + 1, min(px1, px0 + (m.last + 1.5) * col) - 1) for m in visible}
+
+    for m in visible:
+        xa, xb = spans[m]
+        ov.line([(int(xa), by + 8), (int(xa), by), (int(xb), by), (int(xb), by + 8)], lk.fg, 2)
+
+    placed: list[Box] = []
+    bd = ImageDraw.Draw(base)
+    for m in sorted(visible, key=lambda m: (-m.severity, m.first)):
+        xa, xb = spans[m]
+        for text in m.labels:
+            w = 4 + isz + 4 + ov.width(text, "jost-medium", size) + 6
+            lx = min(max((xa + xb) / 2 - w / 2, px0), px1 - w)
+            top = by - lh // 2
+            # the curve runs through the label: drop it below the curve if there's room
+            ys = [y for x, y in pts if lx - 2 <= x <= lx + w + 2]
+            if any(top - 2 <= y <= top + lh + 2 for y in ys) and max(ys) + 4 + lh <= py1 - 2:
+                top = int(max(ys) + 4)
+            lb = (int(lx), int(top), int(lx + w), int(top + lh))
+            if any(lb[0] < b[2] + 4 and b[0] < lb[2] + 4 and lb[1] < b[3] and b[1] < lb[3] for b in placed):
+                continue
+            placed.append(lb)
+            bd.rounded_rectangle(lb, 6, fill=lk.bg)
+            ov.d.rectangle(lb, fill=TRANSPARENT)        # clear the curve and bracket under the label
+            ov.rounded(lb, r=6, outline=lk.fg)
+            paste(base, weather_sprite(m.code, True, isz, lk), (lb[0] + 4, lb[1] + (lh - isz) / 2))
+            ov.text((lb[0] + 4 + isz + 4, (lb[1] + lb[3]) / 2), text, "jost-medium", size, lk.fg, anchor="lm")
+            break

@@ -284,6 +284,14 @@ Each type ships a **landscape (primary) and a portrait (secondary) layout**. The
     | `air_quality` | European AQI ≥ "moderate" | 4 |
     | `sun` | sunrise/sunset, the filler when nothing else is relevant | 9 |
 
+- **Forecast alerts (`forecast_alerts` block, outside the flex slots):** adverse weather in the next 24 h is marked on the hourly chart with a bracket over the affected hours and a label such as "Snow ~14–18h" (portrait: "~14–18h"). Detection lives in `inkydash/weather_events.py`:
+  - Kinds: thunder, snow, rain (drizzle and freezing rain included, showers labelled as such) and fog; `alert_kinds` picks which.
+  - An hour T counts when its weather code (instant at T) is adverse and, for precipitation, the probability stamped at T+1 h (it covers T→T+1) is ≥ 50 %, or ≥ 30 % to continue a window that's already open.
+  - Gaps of one hour join; shower runs up to 3 h apart join into one "Showers" window when at least half the stretch is wet. A lone hour is shown only for thunder or heavy rain/snow. Rain and snow stay separate windows; thunder inside rain labels the whole window.
+  - Times are to the hour and marked `~`. Where the 15-minute precipitation reaches (≈ 4 h; real data only in Central Europe and North America), the start of rain/snow is sharpened to the quarter hour.
+  - Labels that would overlap fall back to the name only, then the icon only, most severe placed first. A label that would sit on the temperature curve drops below it when there's room.
+  - Precipitation bars on the chart span the hour each probability covers (from the previous hour's tick to its own), so they line up with the brackets.
+
 - **Options:** `location`, `blocks` (enable or disable each, and override its priority), `uv_threshold`, `pollen_types` (for example `["grass", "birch"]`). Units and language come from the global `locale`.
 - **Icons:** an OFL/MIT weather icon font (*Weather Icons* / *Meteocons*), drawn in palette colours: sun in yellow, rain in blue, warnings in red.
 

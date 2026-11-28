@@ -17,10 +17,11 @@ from inkydash.render.charts import hourly_strip
 from inkydash.render.theme import BLACK, BLUE, RED, WHITE, YELLOW, new_canvas, new_overlay
 from inkydash.render.widgets import Canvas
 from inkydash.screens.base import Action, Frame, RenderContext, ScreenOptions
+from inkydash.weather_events import KINDS, Event, find_events
 
 log = logging.getLogger(__name__)
 
-BLOCKS = ("warnings", "rain_nowcast", "uv", "pollen", "air_quality", "sun")
+BLOCKS = ("warnings", "forecast_alerts", "rain_nowcast", "uv", "pollen", "air_quality", "sun")
 DEFAULT_PRIORITY = {"rain_nowcast": 1, "uv": 2, "pollen": 3, "air_quality": 4, "sun": 9}
 VIEWS = ("overview", "hourly", "daily")
 
@@ -31,6 +32,8 @@ class WeatherOptions(ScreenOptions):
     blocks: dict[str, bool | int] = {}
     uv_threshold: float = 6
     pollen_types: list[str] = ["grass", "birch"]
+    alert_kinds: list[str] = Field(list(KINDS), description="adverse weather marked on the hourly chart "
+                                   "(forecast_alerts block): thunder, snow, rain, fog")
     warnings_country: str | None = None   # default: holidays.country
     warnings_region: str | None = None    # substring of the MeteoAlarm area name, e.g. "Brussels"
     view: Literal["overview", "hourly", "daily"] = "overview"
@@ -52,6 +55,14 @@ class WeatherOptions(ScreenOptions):
         bad = set(v) - set(POLLEN_TYPES)
         if bad:
             raise ValueError(f"unknown pollen types {sorted(bad)} (known: {POLLEN_TYPES})")
+        return v
+
+    @field_validator("alert_kinds")
+    @classmethod
+    def _alert_kinds(cls, v: list[str]) -> list[str]:
+        bad = set(v) - set(KINDS)
+        if bad:
+            raise ValueError(f"unknown alert kinds {sorted(bad)} (known: {KINDS})")
         return v
 
     @property
@@ -242,22 +253,54 @@ class Weather:
             ov.warn_mark(w - 10 - sw - 18, 16, 14)
             ov.text((w - 8, 16), stale, "jost", 13, lk.fg, anchor="rm")
 
-        hours = self._hours(fc, ctx.now, 24)
-        series = ([x.time for x in hours], [x.temp for x in hours], [x.precip_prob for x in hours])
+        hours = self._hours(fc, ctx.now, 25)   # the 25th only feeds the last half-column bar
+        series = ([x.time for x in hours[:24]], [x.temp for x in hours[:24]], [x.precip_prob for x in hours])
+        marks = self._chart_marks(ctx, opts, fc, hours[:24])
         if land:
             self._current(base, ov, ctx, lk, fc, (24, 78, 420, 236), 150)
             self._stats(base, ov, ctx, opts, data, lk, (430, 76, w - 8, 238), cols=2)
             soft.hourly_chart(base, ov, (8, 246, w - 8, 352), lk, *series, ctx.fmt.hour, ctx.fmt.temp,
-                              label_every=2)
+                              label_every=2, marks=marks)
             self._day_cards(base, ov, ctx, lk, fc, (8, 362, w - 8, h - 6), 7)
         else:
             self._current(base, ov, ctx, lk, fc, (16, 96, w - 16, 276), 170)
             self._stats(base, ov, ctx, opts, data, lk, (8, 292, w - 8, 440), cols=4)
             soft.hourly_chart(base, ov, (8, 454, w - 8, 636), lk, *series, ctx.fmt.hour, ctx.fmt.temp,
-                              label_every=3)
+                              label_every=3, marks=marks)
             self._day_cards(base, ov, ctx, lk, fc, (8, 650, w - 8, h - 8), 5)
         return Frame(base, overlay=ov_img, saturation=0.5,
                      meta={"location": loc_key, "view": "overview", "theme": theme})
+
+    def _events(self, ctx: RenderContext, opts: WeatherOptions, fc: Forecast, hours: list) -> list[Event]:
+        if not opts.block_enabled("forecast_alerts") or not hours:
+            return []
+        i = fc.hours.index(hours[-1])
+        nxt = fc.hours[i + 1].precip_prob if i + 1 < len(fc.hours) else None
+        return find_events(hours, nxt, fc.quarter, ctx.now, opts.alert_kinds)
+
+    def _chart_marks(self, ctx: RenderContext, opts: WeatherOptions, fc: Forecast,
+                     hours: list) -> list[soft.ChartMark]:
+        return [soft.ChartMark(e.first, e.last, e.code, self._event_labels(ctx, e), e.severity)
+                for e in self._events(ctx, opts, fc, hours)]
+
+    def _event_labels(self, ctx: RenderContext, e: Event) -> tuple[str, ...]:
+        """Label candidates, longest first: "Snow ~14–18h", then "Snow", then just the icon.
+        Portrait has narrow hour columns, so it gets "~14–18h" and then the icon."""
+        fmt = ctx.fmt
+        suffix = "h" if fmt.time_format != "12h" else ""
+
+        def hr(t: datetime) -> str:
+            return fmt.hour(t) + suffix
+
+        if e.ongoing:
+            when = ctx.t("until") + " ~" + hr(e.end)
+        else:
+            start = fmt.time(e.start) if e.precise_start else fmt.hour(e.start)
+            when = "~" + start + "–" + hr(e.end)
+        name = ctx.t("weather.event." + e.kind)
+        if ctx.landscape:
+            return (name + " " + when, name, "")
+        return (when, "")
 
     def _warning_pill(self, c: Canvas, ctx: RenderContext, warnings: list[Any], cx: float, y: int,
                       max_w: int) -> None:

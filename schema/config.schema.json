@@ -1054,6 +1054,20 @@
           "title": "Pollen Types",
           "type": "array"
         },
+        "alert_kinds": {
+          "default": [
+            "thunder",
+            "snow",
+            "rain",
+            "fog"
+          ],
+          "description": "adverse weather marked on the hourly chart (forecast_alerts block): thunder, snow, rain, fog",
+          "items": {
+            "type": "string"
+          },
+          "title": "Alert Kinds",
+          "type": "array"
+        },
         "warnings_country": {
           "anyOf": [
             {
