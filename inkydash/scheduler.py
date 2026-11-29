@@ -209,7 +209,8 @@ class Scheduler:
         return Decision(screen, rule.name, trig, step, refresh_index, reason)
 
     def next_trigger_any(self, t: datetime) -> datetime | None:
-        cands = [n for _, r in self.rules if (n := next_trigger(r.when, t, self.tz, self.cal))]
+        cands = [n for _, r in self.rules if (n := next_trigger(r.when, t, self.tz, self.cal))
+                 and ((exp := r.expires_at(self.tz)) is None or n < exp)]
         return min(cands) if cands else None
 
     def next_wake(self, t: datetime) -> datetime | None:
@@ -255,7 +256,11 @@ class Scheduler:
 def _live_cached(s: Scheduler, t: datetime) -> list[_Live]:
     live = []
     for idx, rule in s.rules:
+        exp = rule.expires_at(s.tz)
+        if exp is not None and t >= exp:
+            continue                              # expired: as if the rule weren't there
         w = live_window(rule.when, t, s.tz, s.cal)
         if w:
-            live.append(_Live(rule, idx, w[0], w[1]))
+            end = w[1] if exp is None or (w[1] is not None and w[1] <= exp) else exp
+            live.append(_Live(rule, idx, w[0], end))
     return live

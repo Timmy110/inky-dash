@@ -933,6 +933,20 @@
           "default": true,
           "title": "Enabled",
           "type": "boolean"
+        },
+        "expires": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "local date and time after which the rule is ignored, e.g. \"2026-11-29T02:15\"; with remove_expired_rules it is then deleted from the config file",
+          "title": "Expires"
         }
       },
       "required": [
@@ -1425,6 +1439,12 @@
       },
       "title": "Schedule",
       "type": "array"
+    },
+    "remove_expired_rules": {
+      "default": false,
+      "description": "delete schedule rules from this file once their 'expires' has passed (a timestamped .bak copy is kept)",
+      "title": "Remove Expired Rules",
+      "type": "boolean"
     },
     "default_screen": {
       "title": "Default Screen",

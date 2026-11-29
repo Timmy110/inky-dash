@@ -62,7 +62,8 @@ Check these before writing an option. Unknown keys are **rejected**: every model
                  "work": { "address": "Korenmarkt, Gent", "label": "Office" } },  // geocoded once, cached
   "providers": { … },                                  // routing chains, API keys, map tiles
   "screens":   { "<name>": { "type": "weather" | "navigation" | "gallery" | "status" | "quiet", … } },
-  "schedule":  [ { "name": "…", "when": { … }, "screen": "<name>" } ],
+  "schedule":  [ { "name": "…", "when": { … }, "screen": "<name>" } ],   // + "expires" for a temporary rule
+  "remove_expired_rules": false,                       // true: delete expired rules from this file
   "default_screen": "<name>",
   "buttons":   { "enabled": true, "map": { … } }
 }
@@ -101,6 +102,7 @@ Read DESIGN.md §5 before writing a non-trivial schedule. In short:
 - `skip_on` / `only_on`: `["holiday", "off"]`, judged on the date of the trigger.
 - A rotation is `"screens": [...]` with `"rotate_every"` (minimum `1m`). A `quiet` screen can't be part of a rotation.
 - A rule needs exactly one of `screen` / `screens`. Rule names must be unique.
+- `expires` (`"2026-11-29T02:15"`, local time) makes a rule temporary: from then on it's ignored, and a window still open is cut off. Use it for one-off previews instead of a rule someone has to remember to delete. With top-level `"remove_expired_rules": true` the service also deletes expired rules from `config.json` (keeping `config.json.<yyyymmdd-hhmm>.bak`); only those rules' text is cut, comments and formatting stay.
 
 Precedence: traffic alert > button override > schedule.
 

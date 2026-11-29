@@ -119,6 +119,7 @@ class App:
         self.clock_ok = True
         self.config_mtime = 0.0
         self.last_config_check = 0.0
+        self.cleanup_failed: frozenset[str] = frozenset()
         self.config: Config
         self._load_initial_config()
         self.backend: DisplayBackend = make_backend(driver, self.config.display.refresh_speed,
@@ -150,6 +151,34 @@ class App:
         self.views.clear()
         if self.override and self.override.screen not in config.screens:
             self.override = None
+
+    def _remove_expired_rules(self, now: datetime) -> None:
+        """With `remove_expired_rules`, delete expired rules from the config file. The
+        scheduler already ignores them, so what's on screen doesn't change."""
+        if not self.config.remove_expired_rules or not self.config_path:
+            return
+        from inkydash.config_edit import expired_rules, remove_expired_rules
+
+        tz = config_tz(self.config)
+        names = frozenset(expired_rules(self.config, now, tz))
+        if not names or names == self.cleanup_failed:
+            return
+        path = Path(self.config_path)
+        try:
+            if path.stat().st_mtime != self.config_mtime:
+                return                      # edited meanwhile: reload first, then look again
+            removed = remove_expired_rules(path, self.config, now, tz)
+            config, _ = load_config(path)
+        except Exception as e:
+            self.cleanup_failed = names
+            log.error("could not remove expired rules %s: %s", sorted(names), e)
+            return
+        self.cleanup_failed = frozenset()
+        log.info("removed expired rules from %s: %s", path.name, ", ".join(removed))
+        self.config_mtime = path.stat().st_mtime
+        views = self.views                  # keep button state: nothing visible changed
+        self._apply_config(config)
+        self.views = views
 
     def _check_config(self) -> None:
         if not self.config_path or time.monotonic() - self.last_config_check < CONFIG_CHECK_S:
@@ -532,6 +561,7 @@ class App:
                     self.clock_ok = True
                     self.shown.key = None
                 self._check_config()
+                self._remove_expired_rules(utcnow())
                 now = utcnow()
                 try:
                     self.step(now)

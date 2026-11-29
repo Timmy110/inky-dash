@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import re
-from datetime import date
+from datetime import UTC, date, datetime, tzinfo
 from pathlib import Path
 from typing import Annotated, Any, Literal, Union
 
@@ -61,6 +61,9 @@ class Rule(Strict):
     screens: list[str] | None = None
     rotate_every: Duration | None = None
     enabled: bool = True
+    expires: datetime | None = Field(
+        None, description="local date and time after which the rule is ignored, e.g. \"2026-11-29T02:15\"; "
+                          "with remove_expired_rules it is then deleted from the config file")
 
     @model_validator(mode="after")
     def _target(self) -> Rule:
@@ -76,6 +79,13 @@ class Rule(Strict):
         elif self.rotate_every is not None:
             raise ValueError("'rotate_every' needs 'screens'")
         return self
+
+    def expires_at(self, tz: tzinfo) -> datetime | None:
+        """`expires` as a UTC instant; a time without an offset is local to `tz`."""
+        if self.expires is None:
+            return None
+        exp = self.expires if self.expires.tzinfo else self.expires.replace(tzinfo=tz)
+        return exp.astimezone(UTC)
 
     @property
     def targets(self) -> list[str]:
@@ -173,6 +183,9 @@ class Config(Strict):
     providers: ProvidersConfig = ProvidersConfig()
     screens: dict[str, ScreenOpts]  # type: ignore[valid-type]
     schedule: list[Rule] = []
+    remove_expired_rules: bool = Field(
+        False, description="delete schedule rules from this file once their 'expires' has passed "
+                           "(a timestamped .bak copy is kept)")
     default_screen: str
     buttons: ButtonsConfig = ButtonsConfig()
 

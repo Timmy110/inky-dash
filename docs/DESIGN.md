@@ -208,8 +208,9 @@ Durations use `\d+[smhd]`. Times are always in the config `timezone`, and DST is
 6. **Stateless recovery.** Steps 2–4 depend only on (config, now), so a restart lands on the correct screen right away. The only persisted state is the last content hash, gallery history and slot picks (§6.2), and data caches (in `state/`).
 7. **Manual override.** Button "next screen" pins a screen until the **next trigger of any rule**, then normal scheduling resumes. Rotation steps and refreshes are not triggers and don't end an override.
 8. **Rotation.** For a rotating rule, the shown screen is `screens[floor((t − last_trigger) / rotate_every) mod n]`. That's still a pure function of (config, now), so recovery stays stateless.
-9. **Skipped days.** `skip_on` removes trigger instants on holidays or off days, and `only_on` keeps only those. The rule is then simply not live that day, and the previous rule stays active.
-10. **Precedence:** **traffic alert takeover (§6.3) > manual override (button) > schedule** (including rotation and `quiet`). An alert interrupts a manual override: a button pressed at 06:10 must not hide a jam at 06:50. The alert ends when traffic returns to normal, when its watch window ends, or when you **dismiss** it with `next_screen` or `resume_schedule` (button A). A dismissed alert stays away for the rest of that watch window. The other buttons keep their navigation actions on the alert screen.
+9. **Expiring rules.** A rule with `expires` (local date and time, or with an offset) has no triggers at or after that instant, and a window still open then ends there, as if `until` had come early. With top-level `remove_expired_rules: true` the service also deletes expired rules from `config.json` (`inkydash/config_edit.py`): it cuts only those rule objects out of the JSONC text, checks the result parses to the same config minus those rules, keeps `config.json.<yyyymmdd-hhmm>.bak` and replaces the file atomically. The schedule was already ignoring them, so the panel doesn't change.
+10. **Skipped days.** `skip_on` removes trigger instants on holidays or off days, and `only_on` keeps only those. The rule is then simply not live that day, and the previous rule stays active.
+11. **Precedence:** **traffic alert takeover (§6.3) > manual override (button) > schedule** (including rotation and `quiet`). An alert interrupts a manual override: a button pressed at 06:10 must not hide a jam at 06:50. The alert ends when traffic returns to normal, when its watch window ends, or when you **dismiss** it with `next_screen` or `resume_schedule` (button A). A dismissed alert stays away for the rest of that watch window. The other buttons keep their navigation actions on the alert screen.
 
 The main loop computes the next wake-up as `min(next trigger, next until, next refresh, deferred update)` and sleeps until then. Button events wake it early.
 
@@ -385,7 +386,7 @@ So **live traffic is a hard requirement for `car`**. A car route without it is a
 A scheduled commute screen at 07:15 doesn't help if the jam starts at 06:50. With `alert` configured:
 - During the `watch` window (a normal `when` block, including `skip_on`), the route is **polled in the background** every `poll`, without rendering.
 - If the best route's delay compared with usual is above `delay_over`, the navigation screen **takes over** the display, whatever rule is active. It shows a RED banner: "⚠ Traffic: +14 min vs usual".
-- The alert ends when the delay drops below `delay_over` minus a hysteresis (default 3 min), when the watch window ends, or when you dismiss it with button A. The schedule (or your manual override) then resumes. The alert ranks above a manual override. Precedence is in §5.10.
+- The alert ends when the delay drops below `delay_over` minus a hysteresis (default 3 min), when the watch window ends, or when you dismiss it with button A. The schedule (or your manual override) then resumes. The alert ranks above a manual override. Precedence is in §5.11.
 - Cost: about 9 polls per weekday morning (1 request each, no forecast requests), so about 200 extra calls a month.
 
 #### Alternative routes (like other navigation apps)
