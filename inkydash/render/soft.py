@@ -352,7 +352,7 @@ def hourly_chart(base: Image.Image, ov: Canvas, box: Box, lk: Look, times: Seque
 def _chart_marks(base: Image.Image, ov: Canvas, lk: Look, marks: Sequence[ChartMark], n: int,
                  px0: float, px1: float, py0: float, py1: float, pts: Sequence[tuple[float, float]]) -> None:
     col = (px1 - px0) / n
-    by = int(py0 + 10)                       # bracket line
+    by = int(py0 + 3)                        # bracket line: labels sit mostly above the 100% line
     size, isz, lh = 13, 16, 20                # label text, icon, label height
     visible = [m for m in marks if m.first < n and m.last >= 0]
     # an event covers hours first..last+1, measured between column centres
