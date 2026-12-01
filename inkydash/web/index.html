@@ -45,6 +45,10 @@ button:disabled { opacity: .5; cursor: default; }
 .photo .meta { padding: 6px 8px 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .photo .row { padding: 6px 8px 8px; gap: 4px; }
 .photo button { padding: 3px 8px; font-size: 13px; }
+#screen-img { width: 100%; max-width: 800px; display: block; margin: 0 auto; border-radius: 6px;
+              border: 1px solid var(--line); background: var(--line); }
+#screen-img.portrait { max-width: 360px; }
+#screen-img[hidden] { display: none; }
 .tag { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
 textarea { width: 100%; min-height: 60vh; font: 13px/1.4 var(--mono); padding: 10px; border-radius: 7px;
            border: 1px solid var(--line); background: var(--bg); color: var(--fg); tab-size: 2; }
@@ -74,6 +78,11 @@ pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; o
 
 <main>
   <section id="control" class="on">
+    <div class="card">
+      <h2>On the panel</h2>
+      <img id="screen-img" alt="What the panel shows" hidden>
+      <p class="muted" id="screen-caption">Nothing shown since this version was installed.</p>
+    </div>
     <div class="card">
       <h2>Panel</h2>
       <div class="row">
@@ -201,10 +210,28 @@ async function loadStatus() {
   const sel = $("#screens"), cur = sel.value;
   sel.replaceChildren(...status.screens.map((s) => new Option(`${s.name} (${s.type})`, s.name)));
   if (cur) sel.value = cur;
+  showScreen(status.shown);
   $("#upload-hint").textContent = status.photos
     ? `Into ${status.photos} · max ${status.max_upload_mb} MB each`
     : "No photo folder: add a gallery screen or set web.photos.";
 }
+
+function showScreen(shown) {
+  const img = $("#screen-img");
+  if (!shown) return;
+  if (img.dataset.version !== shown.version) {
+    img.dataset.version = shown.version;
+    img.src = `/api/screen.png?v=${shown.version}`;
+  }
+  const at = new Date(shown.at * 1000);
+  const same = at.toDateString() === new Date().toDateString();
+  $("#screen-caption").textContent = `${shown.label} · drawn ${same ? "" : at.toLocaleDateString() + " "}`
+    + at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+$("#screen-img").addEventListener("load", (e) => {
+  e.target.hidden = false;
+  e.target.classList.toggle("portrait", e.target.naturalHeight > e.target.naturalWidth);
+});
 
 async function act(action) {
   try { await api("POST", "/api/action", { action }); toast("Sent"); setTimeout(loadStatus, 1500); }

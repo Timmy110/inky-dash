@@ -91,6 +91,7 @@ class WebServer:
         self.session = hmac.new(cfg.token.encode(), b"inky-dash web session", hashlib.sha256).hexdigest()
         self.logs = LogBuffer()
         self.thumb_lock = threading.Lock()    # decode one image at a time: the Pi has 512 MB
+        self._screen_cache: tuple[int, bytes] | None = None
         self.httpd = ThreadingHTTPServer((cfg.host, cfg.port), _handler(self))
         self.httpd.daemon_threads = True
         self.thread: threading.Thread | None = None
@@ -151,7 +152,41 @@ class WebServer:
             "photos": str(folder) if folder else None,
             "config": str(self.config_path) if self.config_path else None,
             "max_upload_mb": self.cfg.max_upload_mb,
+            "shown": self.shown_info(),
         }
+
+    def shown_info(self) -> dict[str, Any] | None:
+        """What the panel last showed: label, time, and a version for the image URL."""
+        root = self.app.store.root
+        try:
+            meta = json.loads((root / "current.json").read_text(encoding="utf-8"))
+            version = (root / "current.png").stat().st_mtime_ns
+        except (OSError, ValueError):
+            return None
+        return {"label": meta.get("label"), "at": meta.get("at"), "version": str(version)}
+
+    def screen_png(self) -> bytes:
+        """The last panel image in the panel's measured colours (like the -preview.png files)."""
+        import io
+
+        from PIL import Image
+
+        from inkydash.display.pipeline import preview
+
+        path = self.app.store.root / "current.png"
+        try:
+            version = path.stat().st_mtime_ns
+        except OSError:
+            raise HttpError(404, "nothing shown yet") from None
+        cached = self._screen_cache
+        if cached and cached[0] == version:
+            return cached[1]
+        with self.thumb_lock, Image.open(path) as im:
+            im.load()
+            buf = io.BytesIO()
+            preview(im).save(buf, "PNG")
+        self._screen_cache = (version, buf.getvalue())
+        return self._screen_cache[1]
 
     def photos(self) -> list[dict[str, Any]]:
         folder = self.photo_folder()
@@ -409,6 +444,8 @@ def _handler(web: WebServer) -> type[BaseHTTPRequestHandler]:
             elif route == ("GET", "/api/thumb"):
                 self._send(200, web.thumbnail(q.get("f", "")), "image/jpeg",
                            {"Cache-Control": "private, max-age=86400"})
+            elif route == ("GET", "/api/screen.png"):
+                self._send(200, web.screen_png(), "image/png", {"Cache-Control": "no-cache"})
             elif route == ("POST", "/api/show"):
                 web.show(str(self._body_json().get("f", "")))
                 self._json({"ok": True}, 202)

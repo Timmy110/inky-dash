@@ -29,7 +29,7 @@ from inkydash.render_service import RenderService, config_tz
 from inkydash.scheduler import Decision, Scheduler, live_window, next_trigger
 from inkydash.screens.base import Frame
 from inkydash.screens.status import describe_schedule
-from inkydash.state import StateStore, state_dir
+from inkydash.state import StateStore, atomic_write, state_dir
 
 log = logging.getLogger(__name__)
 
@@ -488,6 +488,21 @@ class App:
         t0 = time.monotonic()
         self.backend.show(logical, panel)
         log.info("shown %s (%.1fs)", label, time.monotonic() - t0)
+        self._save_current(logical, label)
+
+    def _save_current(self, logical, label: str) -> None:
+        """Keep what the panel shows in state/ for the web page. A file, not memory: the
+        panel keeps its picture across restarts, and an unchanged screen isn't redrawn."""
+        import io
+        import json
+
+        try:
+            buf = io.BytesIO()
+            logical.save(buf, "PNG", optimize=True)
+            atomic_write(self.store.root / "current.png", buf.getvalue())
+            atomic_write(self.store.root / "current.json", json.dumps({"label": label, "at": time.time()}))
+        except Exception:
+            log.warning("couldn't save the current screen image", exc_info=True)
 
     def _clock_badge(self, img) -> None:
         c = Canvas(img)
@@ -563,6 +578,8 @@ class App:
         since = time.monotonic() - self.shown.at
         if r.hash == self.shown.hash and not self.button_forced:
             log.debug("%s unchanged (hash %s): no refresh", w.screen, r.hash)
+            if not (self.store.root / "current.png").is_file():
+                self._save_current(r.image, w.screen)   # same hash: this is what the panel shows
             self.shown.key, self.shown.screen, self.shown.slot = key, w.screen, w.slot
             self.button_render_at = None
             return

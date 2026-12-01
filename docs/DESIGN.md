@@ -618,6 +618,7 @@ Leaving out `map` gives the default table above.
 A small page served by the service itself, for the things that otherwise need SSH:
 
 - **Photos:** upload (several at once, stored as they are), thumbnails, delete, and **show now**, which pins the photo on the gallery screen like a button press (manual override until the next schedule trigger). Uploads are not converted: the shared pipeline (§6.2) crops and tunes them when shown. Faces get the simpler centre crop, so `inky-dash prepare` stays the better route for photos that matter. Prepared pairs (`x-landscape.png` + `x-portrait.png`) can be uploaded too.
+- **On the panel:** a picture of what the panel shows, in its measured colours, with the screen name and when it was drawn. Every panel update also writes the logical image to `state/current.png` (a palette PNG of a few tens of kB). It's a file, not kept in memory, because the panel keeps its picture across restarts and an unchanged screen isn't redrawn.
 - **Panel:** next/previous, refresh, back to schedule, pause, status, clean, show screen X. Shutdown and reboot are left to the buttons.
 - **Settings:** a text editor for `config.json`. Save validates with the same models as `inky-dash validate`, refuses to save an invalid config or to overwrite a file that changed since it was loaded, keeps the last 10 versions as `config.json.web-<timestamp>.bak`, and the service reloads it. Comments are kept because the text is saved as typed. `.env` (API keys) is never readable through the page.
 - **Log:** the last 300 log lines.

@@ -14,7 +14,8 @@ from inkydash.app import App
 from inkydash.config import ConfigError, parse_config
 from inkydash.web import safe_name
 
-from .conftest import config_dict
+from .conftest import NOW, config_dict
+from .test_app import settle
 
 TOKEN = "correct-horse-battery"
 
@@ -217,3 +218,29 @@ def test_invalid_config_at_startup_keeps_the_page(tmp_path, monkeypatch):
         assert a.errors and a.config.web.enabled
     finally:
         a.executor.shutdown(wait=True)
+
+
+def test_current_screen_image(app):
+    c = Client(app.web.port)
+    assert c.json("GET", "/api/status")[1]["shown"] is None
+    assert c.call("GET", "/api/screen.png")[0] == 404
+    from inkydash.render.theme import new_canvas
+
+    app._show(new_canvas(app.renderer.size), "weather")
+    shown = c.json("GET", "/api/status")[1]["shown"]
+    assert shown["label"] == "weather" and shown["version"]
+    status, data, headers = c.call("GET", f"/api/screen.png?v={shown['version']}")
+    assert status == 200 and headers["Content-Type"] == "image/png"
+    img = Image.open(io.BytesIO(data))
+    assert img.mode == "RGB" and img.size == app.renderer.size
+
+
+def test_unchanged_screen_after_restart_still_gets_a_picture(app):
+    app.step(NOW)
+    settle(app)
+    (app.store.root / "current.png").unlink()
+    app.shown.key = None                     # as after a restart: same hash, no refresh
+    shown_before = app.backend.shown
+    app.step(NOW)
+    assert app.backend.shown == shown_before
+    assert (app.store.root / "current.png").is_file()
