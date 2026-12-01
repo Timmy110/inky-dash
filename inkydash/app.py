@@ -516,9 +516,12 @@ class App:
         if poll:
             cands.append((poll - now).total_seconds())
         mono = time.monotonic()
-        for t in (self.defer_until, self.button_render_at):
-            if t is not None:
-                cands.append(t - mono)
+        if self.defer_until is not None:
+            cands.append(self.defer_until - mono)
+        # a press that is already due but held back (rate limit, busy panel) waits for
+        # defer_until or the panel-done event; waking on it would spin every 0.2 s
+        if self.button_render_at is not None and self.button_render_at > mono:
+            cands.append(self.button_render_at - mono)
         return max(0.2, min(cands))
 
     # ------------------------------------------------------------ lifecycle

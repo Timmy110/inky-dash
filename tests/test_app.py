@@ -169,3 +169,15 @@ def test_button_legend_placement(app, orientation, flip):
     app._legend(img, "weather")
     assert img.getextrema() == (0, 1)  # black tabs with white text were drawn, nothing else
     assert img.getbbox() is not None
+
+
+def test_rate_limited_press_does_not_spin(app):
+    app.step(NOW)
+    settle(app)
+    app.clock.t += 2                                    # 2 s after the last refresh
+    app.do_action("next_screen", app.shown.screen, NOW)
+    app.clock.t += app.config.buttons.coalesce.total_seconds()
+    app.step(NOW)                                       # due, but held back by the 10 s minimum
+    assert app.defer_until is not None
+    assert app.next_wake_s(NOW) == pytest.approx(app.defer_until - app.clock.t)
+    assert app.next_wake_s(NOW) > 1
