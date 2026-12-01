@@ -10,6 +10,7 @@ import socket
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -18,7 +19,7 @@ from typing import Any
 
 from inkydash import actions, sysinfo
 from inkydash.buttons import ButtonService, Led, Press
-from inkydash.config import Config, ConfigError, load_config, parse_config
+from inkydash.config import Config, ConfigError, WebConfig, interpolate, load_config, parse_config
 from inkydash.display.backends import DisplayBackend, make_backend
 from inkydash.display.pipeline import to_panel
 from inkydash.providers.registry import Providers
@@ -99,7 +100,9 @@ class App:
         self.driver = driver
         self.out_dir = out_dir
         self.store = StateStore(state_dir())
-        self.events: queue.Queue[Press | str] = queue.Queue()
+        # buttons (Press), strings ("action:…", "config-changed") and callables from the web page;
+        # everything that touches app state runs on the main loop
+        self.events: queue.Queue[Press | str | Callable[[], None]] = queue.Queue()
         self.stop = threading.Event()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="panel")
         self.busy: Future | None = None
@@ -120,6 +123,8 @@ class App:
         self.config_mtime = 0.0
         self.last_config_check = 0.0
         self.cleanup_failed: frozenset[str] = frozenset()
+        self.web: Any = None            # inkydash.web.WebServer while the page is on
+        self.running = False
         self.config: Config
         self._load_initial_config()
         self.backend: DisplayBackend = make_backend(driver, self.config.display.refresh_speed,
@@ -137,7 +142,19 @@ class App:
             self.errors = e.errors if isinstance(e, ConfigError) else [str(e)]
             log.error("config invalid: %s", "; ".join(self.errors))
             config = parse_config({"screens": {"status": {"type": "status"}}, "default_screen": "status"})
+            config.web = self._salvage_web_config()
         self._apply_config(config)
+
+    def _salvage_web_config(self) -> WebConfig:
+        """The `web` section of a config that is invalid elsewhere, so the page can be used to fix it."""
+        try:
+            from inkydash import jsonc
+            from inkydash.config import find_config
+
+            data = jsonc.loads(find_config(self.config_path).read_text(encoding="utf-8"))
+            return WebConfig.model_validate(interpolate(data.get("web") or {}))
+        except Exception:
+            return WebConfig()
 
     def _apply_config(self, config: Config) -> None:
         self.config = config
@@ -151,6 +168,27 @@ class App:
         self.views.clear()
         if self.override and self.override.screen not in config.screens:
             self.override = None
+        self._sync_web()
+
+    def _sync_web(self) -> None:
+        """Start, stop or restart the web page to match `config.web` (only while running)."""
+        if not self.running:
+            return
+        cfg = self.config.web
+        if self.web is not None and self.web.cfg == cfg:
+            return
+        if self.web is not None:
+            self.web.stop()
+            self.web = None
+        if cfg.enabled:
+            from inkydash.web import WebServer
+
+            try:
+                self.web = WebServer(self, cfg)
+                self.web.start()
+            except OSError as e:
+                self.web = None
+                log.error("web page: can't listen on %s:%d: %s", cfg.host, cfg.port, e)
 
     def _remove_expired_rules(self, now: datetime) -> None:
         """With `remove_expired_rules`, delete expired rules from the config file. The
@@ -202,6 +240,55 @@ class App:
         self.errors = []
         self._apply_config(config)
         self.shown.key = None  # re-render with the new config
+
+    # ------------------------------------------------------------ web page hooks (main loop)
+    def _gallery_sources(self):
+        """(screen name, options, FolderSource) for every folder of every gallery screen."""
+        for name, opts in self.config.screens.items():
+            if opts.type == "gallery":
+                for spec in opts.specs():
+                    yield name, opts, self.providers.gallery(spec.path, spec.rescan.total_seconds(), spec.name)
+
+    def rescan_galleries(self) -> None:
+        for _, _, src in self._gallery_sources():
+            src.force_rescan()
+
+    def show_photo(self, file: Path) -> bool:
+        """Pin `file` on the first gallery screen whose folder holds it, like a button press."""
+        from inkydash.screens.gallery import pin_image
+
+        now = utcnow()
+        for name, opts, src in self._gallery_sources():
+            item_id = src.item_id_for(file)
+            if item_id is None:
+                continue
+            src.force_rescan()
+            w = self.want(now)
+            slot = w.slot if w.screen == name else f"override:{name}"
+            ctx = self.renderer.context(name, now, slot, self.views.setdefault(name, {}))
+            if not pin_image(ctx, opts, f"{src.id}:{item_id}"):
+                continue
+            self.store.save()
+            log.info("web: showing %s on %s", item_id, name)
+            self.view_versions[name] = self.view_versions.get(name, 0) + 1
+            self.override = Override(name, self.scheduler.next_trigger_any(now), "web")
+            self.button_render_at = time.monotonic()
+            return True
+        log.warning("web: %s isn't in any gallery screen's folder", file)
+        return False
+
+    def _handle_event(self, ev: Press | str | Callable[[], None]) -> None:
+        try:
+            if isinstance(ev, Press):
+                self.handle_press(ev, utcnow())
+            elif callable(ev):
+                ev()
+            elif ev.startswith("action:"):
+                self.do_action(ev[7:], self.shown.screen or self.want(utcnow()).screen, utcnow())
+            elif ev == "config-changed":
+                self.last_config_check = 0.0    # checked at the top of the next loop pass
+        except Exception:
+            log.exception("handling %r failed", ev)
 
     # ------------------------------------------------------------ decisions
     def _status_rows(self, now: datetime) -> list[tuple[str, str, int]]:
@@ -553,6 +640,8 @@ class App:
                                          self.config.buttons.long_press.total_seconds(), self.events)
             self.buttons.start()
         self.led = Led(self.config.buttons.led_pin)
+        self.running = True
+        self._sync_web()
         if self.errors:
             self._go_status()
         log.info("inky-dash running (%s backend, %s)", self.backend.name, self.config_path)
@@ -582,15 +671,12 @@ class App:
                     except queue.Empty:
                         break
                 for ev in pending:
-                    if isinstance(ev, Press):
-                        try:
-                            self.handle_press(ev, utcnow())
-                        except Exception:
-                            log.exception("button handling failed")
-                    elif isinstance(ev, str) and ev.startswith("action:"):
-                        self.do_action(ev[7:], self.shown.screen or self.want(utcnow()).screen, utcnow())
+                    self._handle_event(ev)
         finally:
             log.info("stopping")
+            self.running = False
+            if self.web:
+                self.web.stop()
             if self.buttons:
                 self.buttons.stop()
             if self.busy:

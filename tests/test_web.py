@@ -1,0 +1,219 @@
+"""The settings and photo page: auth, uploads, path checks, config edits, main-loop hand-off."""
+
+from __future__ import annotations
+
+import io
+import json
+import urllib.error
+import urllib.request
+
+import pytest
+from PIL import Image
+
+from inkydash.app import App
+from inkydash.config import ConfigError, parse_config
+from inkydash.web import safe_name
+
+from .conftest import config_dict
+
+TOKEN = "correct-horse-battery"
+
+
+@pytest.fixture
+def app(tmp_path, photos, monkeypatch):
+    monkeypatch.setattr("inkydash.web.time.sleep", lambda s: None)
+    data = config_dict(photos)
+    data["buttons"] = {"enabled": False}
+    data["web"] = {"enabled": True, "host": "127.0.0.1", "port": 0, "token": "${WEB_TOKEN}"}
+    monkeypatch.setenv("WEB_TOKEN", TOKEN)
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    a = App(str(cfg), driver="file", out_dir=str(tmp_path / "out"))
+    a.running = True
+    a._sync_web()
+    assert a.web is not None
+    yield a
+    a.web.stop()
+    a.executor.shutdown(wait=True)
+
+
+class Client:
+    def __init__(self, port: int, token: str | None = TOKEN):
+        self.base = f"http://127.0.0.1:{port}"
+        self.headers = {"X-Requested-With": "inky-dash"}
+        if token:
+            self.headers["Authorization"] = f"Bearer {token}"
+
+    def call(self, method: str, path: str, body=None, raw: bytes | None = None, headers=None):
+        data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+        req = urllib.request.Request(self.base + path, data=data, method=method,
+                                     headers={**self.headers, **(headers or {})})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, r.read(), dict(r.headers)
+        except urllib.error.HTTPError as e:
+            return e.code, e.read(), dict(e.headers)
+
+    def json(self, method: str, path: str, body=None, **kw):
+        status, data, _ = self.call(method, path, body, **kw)
+        return status, json.loads(data) if data else None
+
+
+def jpeg(size=(900, 600), color=(200, 40, 40)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", size, color).save(buf, "JPEG")
+    return buf.getvalue()
+
+
+def drain(app):
+    while not app.events.empty():
+        app._handle_event(app.events.get_nowait())
+
+
+# ---------------------------------------------------------------- config model
+def test_enabled_needs_a_token():
+    with pytest.raises(ConfigError, match="needs a 'token'"):
+        parse_config(config_dict(web={"enabled": True}))
+    with pytest.raises(ConfigError, match="at least 8"):
+        parse_config(config_dict(web={"enabled": True, "token": "short"}))
+    assert parse_config(config_dict()).web.enabled is False
+
+
+def test_safe_name():
+    assert safe_name("../../etc/passwd") == "passwd"
+    assert safe_name("C:\\Users\\me\\IMG 0001.JPG") == "IMG 0001"
+    assert safe_name("vacances été!.heic") == "vacances _t"
+    assert safe_name("...") == "photo"
+
+
+# ---------------------------------------------------------------- auth
+def test_api_needs_login(app):
+    anon = Client(app.web.port, token=None)
+    assert anon.json("GET", "/api/status")[0] == 401
+    assert anon.call("GET", "/")[0] == 200                       # the page itself loads
+    assert anon.json("POST", "/api/login", {"token": "nope-nope"})[0] == 401
+    status, _, headers = anon.call("POST", "/api/login", {"token": TOKEN})
+    assert status == 200
+    cookie = headers["Set-Cookie"].split(";")[0]
+    assert TOKEN not in cookie                                    # the cookie isn't the token
+    assert anon.json("GET", "/api/status", headers={"Cookie": cookie})[0] == 200
+
+
+def test_writes_need_the_csrf_header(app):
+    c = Client(app.web.port)
+    c.headers.pop("X-Requested-With")
+    assert c.json("POST", "/api/action", {"action": "refresh"})[0] == 403
+
+
+def test_status(app):
+    status, s = Client(app.web.port).json("GET", "/api/status")
+    assert status == 200
+    assert {"name": "photos", "type": "gallery"} in s["screens"]
+    assert s["photos"].endswith("photos")
+
+
+# ---------------------------------------------------------------- photos
+def test_upload_list_thumb_delete(app, photos):
+    c = Client(app.web.port)
+    status, r = c.json("POST", "/api/photos?name=../Holiday%20pic.JPG", raw=jpeg())
+    assert status == 201 and r["path"] == "Holiday pic.jpg"
+    assert (photos / "Holiday pic.jpg").is_file()
+    assert not list(photos.glob(".upload-*"))
+    # same name again: a new file, never an overwrite
+    assert c.json("POST", "/api/photos?name=Holiday%20pic.jpg", raw=jpeg())[1]["path"] == "Holiday pic-1.jpg"
+
+    listed = [p["path"] for p in c.json("GET", "/api/photos")[1]["photos"]]
+    assert "Holiday pic.jpg" in listed
+
+    status, data, headers = c.call("GET", "/api/thumb?f=Holiday%20pic.jpg")
+    assert status == 200 and headers["Content-Type"] == "image/jpeg"
+    assert max(Image.open(io.BytesIO(data)).size) <= 320
+
+    assert c.json("DELETE", "/api/photos?f=Holiday%20pic.jpg")[0] == 200
+    assert not (photos / "Holiday pic.jpg").exists()
+
+
+def test_upload_rejects_non_images_and_big_files(app, photos):
+    c = Client(app.web.port)
+    before = sorted(p.name for p in photos.iterdir())
+    status, r = c.json("POST", "/api/photos?name=evil.jpg", raw=b"<?php echo 1; ?>")
+    assert status == 415
+    app.web.cfg.max_upload_mb = 1
+    assert c.json("POST", "/api/photos?name=big.png", raw=b"\0" * (2 << 20))[0] == 413
+    assert sorted(p.name for p in photos.iterdir()) == before
+
+
+def test_upload_uses_the_real_format_for_the_extension(app, photos):
+    buf = io.BytesIO()
+    Image.new("RGB", (50, 50)).save(buf, "PNG")
+    r = Client(app.web.port).json("POST", "/api/photos?name=photo.jpg", raw=buf.getvalue())[1]
+    assert r["path"] == "photo.png"
+
+
+def test_paths_cannot_escape_the_photo_folder(app, tmp_path):
+    (tmp_path / "secret.jpg").write_bytes(jpeg())
+    c = Client(app.web.port)
+    for f in ("../secret.jpg", "..%2Fsecret.jpg", str(tmp_path / "secret.jpg"), "../config.json"):
+        assert c.json("GET", f"/api/thumb?f={f}")[0] == 404
+        assert c.json("DELETE", f"/api/photos?f={f}")[0] == 404
+    assert (tmp_path / "secret.jpg").exists()
+
+
+def test_show_now_pins_the_photo_through_the_main_loop(app, photos):
+    c = Client(app.web.port)
+    name = sorted(p.name for p in photos.iterdir())[2]
+    assert c.json("POST", "/api/show", {"f": name})[0] == 202
+    assert app.override is None                     # nothing happens off the main loop
+    drain(app)
+    assert app.override is not None and app.override.screen == "photos"
+    state = app.store.screen("photos")
+    assert state["current"].endswith(":" + name)
+    assert state["slots"]["override:photos"] == state["current"]
+
+
+def test_actions_are_queued_and_checked(app):
+    c = Client(app.web.port)
+    assert c.json("POST", "/api/action", {"action": "shutdown"})[0] == 400
+    assert c.json("POST", "/api/action", {"action": "goto:nope"})[0] == 400
+    assert c.json("POST", "/api/action", {"action": "goto:weather"})[0] == 202
+    assert app.events.get_nowait() == "action:goto:weather"
+
+
+# ---------------------------------------------------------------- config
+def test_config_edit_validates_backs_up_and_reloads(app, tmp_path):
+    c = Client(app.web.port)
+    cfg = tmp_path / "config.json"
+    status, current = c.json("GET", "/api/config")
+    assert status == 200 and current["text"] == cfg.read_text(encoding="utf-8")
+
+    bad = current["text"].replace('"default_screen": "photos"', '"default_screen": "nope"')
+    status, r = c.json("PUT", "/api/config", {"text": bad, "mtime": current["mtime"]})
+    assert status == 200 and not r["ok"] and any("default_screen" in e for e in r["errors"])
+    assert cfg.read_text(encoding="utf-8") == current["text"]
+
+    good = "// edited on the web\n" + current["text"].replace('"default_screen": "photos"',
+                                                             '"default_screen": "weather"')
+    status, r = c.json("PUT", "/api/config", {"text": good, "mtime": current["mtime"]})
+    assert r["ok"] and (tmp_path / r["backup"]).read_text(encoding="utf-8") == current["text"]
+    assert cfg.read_text(encoding="utf-8") == good
+    assert app.events.get_nowait() == "config-changed"
+
+    # a stale editor can't overwrite newer changes
+    assert c.json("PUT", "/api/config", {"text": current["text"], "mtime": current["mtime"]})[0] == 409
+
+    app.last_config_check = 1e12
+    app._handle_event("config-changed")
+    app._check_config()
+    assert app.config.default_screen == "weather"
+
+
+def test_invalid_config_at_startup_keeps_the_page(tmp_path, monkeypatch):
+    data = config_dict(tmp_path / "photos", default_screen="nope")
+    data["web"] = {"enabled": True, "port": 0, "host": "127.0.0.1", "token": TOKEN}
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps(data), encoding="utf-8")
+    a = App(str(cfg), driver="file", out_dir=str(tmp_path / "out"))
+    try:
+        assert a.errors and a.config.web.enabled
+    finally:
+        a.executor.shutdown(wait=True)

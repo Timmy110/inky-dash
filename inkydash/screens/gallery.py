@@ -174,6 +174,17 @@ def _prev(ctx: RenderContext, opts: GalleryOptions) -> bool:
     return False
 
 
+def pin_image(ctx: RenderContext, opts: GalleryOptions, key: str) -> bool:
+    """Show the image `key` in the current slot (the web page's "show now"). Unhides it."""
+    hidden = ctx.state.get("hidden", [])
+    if key in hidden:
+        hidden.remove(key)
+    if key not in _items(ctx, opts):
+        return False
+    _remember(ctx, key, ctx.slot or "manual")
+    return True
+
+
 def _favourite(ctx: RenderContext, opts: GalleryOptions) -> bool:
     cur = ctx.state.get("current")
     if not cur:

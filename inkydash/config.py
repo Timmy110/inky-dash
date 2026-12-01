@@ -160,6 +160,28 @@ class ButtonsConfig(Strict):
         return v
 
 
+# ---------------------------------------------------------------- web page
+class WebConfig(Strict):
+    enabled: bool = False
+    host: str = Field("0.0.0.0", description="address to listen on; 0.0.0.0 = every network interface")
+    port: int = Field(8080, ge=0, le=65535)
+    token: str | None = Field(
+        None, description="password for the page, at least 8 characters; keep it in .env and write "
+                          "\"${INKYDASH_WEB_TOKEN}\" here")
+    photos: str | None = Field(
+        None, description="folder that uploads go to, relative to this file; default: the first folder "
+                          "of the first gallery screen")
+    max_upload_mb: int = Field(30, ge=1, le=200)
+
+    @model_validator(mode="after")
+    def _token(self) -> WebConfig:
+        if self.enabled and not self.token:
+            raise ValueError("'enabled' needs a 'token' (e.g. \"${INKYDASH_WEB_TOKEN}\" with the value in .env)")
+        if self.token is not None and len(self.token) < 8:
+            raise ValueError("'token' must be at least 8 characters")
+        return self
+
+
 # ---------------------------------------------------------------- top level
 def _screen_union() -> Any:
     from inkydash.registry import screen_types
@@ -188,6 +210,7 @@ class Config(Strict):
                            "(a timestamped .bak copy is kept)")
     default_screen: str
     buttons: ButtonsConfig = ButtonsConfig()
+    web: WebConfig = WebConfig()
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
@@ -367,6 +390,8 @@ def load_config(path: str | os.PathLike[str] | None = None) -> tuple[Config, Pat
         resolve = getattr(opts, "resolve_paths", None)
         if resolve:
             resolve(base)
+    if config.web.photos and not Path(config.web.photos).expanduser().is_absolute():
+        config.web.photos = str(base / config.web.photos)
     return config, p
 
 

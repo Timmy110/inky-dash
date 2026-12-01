@@ -78,6 +78,19 @@ class FolderSource:
             log.warning("couldn't write gallery index", exc_info=True)
         return self._items
 
+    def item_id_for(self, file: Path) -> str | None:
+        """The item id `_scan` gives `file` (a prepared half maps to its pair), or None if
+        the file isn't in this folder."""
+        try:
+            rel = file.resolve().relative_to(self.path.resolve()).as_posix()
+        except ValueError:
+            return None
+        stem = Path(rel).stem
+        for suf in PREPARED_SUFFIXES:
+            if stem.endswith(suf):
+                return rel[: -len(Path(rel).name)] + stem[: -len(suf)] + ".prepared"
+        return rel
+
     def force_rescan(self) -> None:
         self._items = None
         self.index_path.unlink(missing_ok=True)

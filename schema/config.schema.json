@@ -1141,6 +1141,64 @@
       "title": "WeatherOptions",
       "type": "object"
     },
+    "WebConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "host": {
+          "default": "0.0.0.0",
+          "description": "address to listen on; 0.0.0.0 = every network interface",
+          "title": "Host",
+          "type": "string"
+        },
+        "port": {
+          "default": 8080,
+          "maximum": 65535,
+          "minimum": 0,
+          "title": "Port",
+          "type": "integer"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "password for the page, at least 8 characters; keep it in .env and write \"${INKYDASH_WEB_TOKEN}\" here",
+          "title": "Token"
+        },
+        "photos": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "folder that uploads go to, relative to this file; default: the first folder of the first gallery screen",
+          "title": "Photos"
+        },
+        "max_upload_mb": {
+          "default": 30,
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Max Upload Mb",
+          "type": "integer"
+        }
+      },
+      "title": "WebConfig",
+      "type": "object"
+    },
     "When": {
       "additionalProperties": false,
       "properties": {
@@ -1466,6 +1524,17 @@
         "coalesce": "2s",
         "legend": false,
         "map": {}
+      }
+    },
+    "web": {
+      "$ref": "#/$defs/WebConfig",
+      "default": {
+        "enabled": false,
+        "host": "0.0.0.0",
+        "port": 8080,
+        "token": null,
+        "photos": null,
+        "max_upload_mb": 30
       }
     }
   },

@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>inky-dash</title>
+<style>
+:root {
+  --bg: #f6f5f1; --card: #fff; --fg: #1d1d1b; --muted: #6b6a65; --line: #dddbd3;
+  --accent: #1f6f43; --accent-fg: #fff; --danger: #b3261e; --warn-bg: #fff4d6; --mono: ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #161614; --card: #21211e; --fg: #ecebe6; --muted: #a09f98; --line: #3a3934;
+          --accent: #4fb57d; --accent-fg: #0d1a12; --danger: #f2817a; --warn-bg: #3b3218; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, sans-serif; }
+header { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line);
+         background: var(--card); position: sticky; top: 0; z-index: 2; flex-wrap: wrap; }
+header h1 { font-size: 17px; margin: 0; }
+#state { color: var(--muted); font-size: 14px; flex: 1; min-width: 0; }
+nav { display: flex; gap: 4px; }
+nav button { background: none; color: var(--muted); border-color: transparent; }
+nav button[aria-current="true"] { color: var(--fg); border-color: var(--line); background: var(--bg); }
+main { max-width: 1000px; margin: 0 auto; padding: 16px; }
+section { display: none; } section.on { display: block; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+h2 { font-size: 15px; margin: 0 0 12px; }
+button, select { font: inherit; padding: 7px 12px; border-radius: 7px; border: 1px solid var(--line);
+                 background: var(--card); color: var(--fg); cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+button.danger { color: var(--danger); }
+button:disabled { opacity: .5; cursor: default; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.muted { color: var(--muted); font-size: 13px; }
+.errors { background: var(--warn-bg); border-radius: 7px; padding: 8px 12px; margin: 8px 0; white-space: pre-wrap;
+          font-family: var(--mono); font-size: 13px; }
+.errors:empty { display: none; }
+#drop { border: 2px dashed var(--line); border-radius: 10px; padding: 20px; text-align: center; color: var(--muted); }
+#drop.over { border-color: var(--accent); color: var(--fg); }
+#grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 16px; }
+.photo { background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.photo img { width: 100%; aspect-ratio: 5/3; object-fit: cover; display: block; background: var(--line); }
+.photo .meta { padding: 6px 8px 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.photo .row { padding: 6px 8px 8px; gap: 4px; }
+.photo button { padding: 3px 8px; font-size: 13px; }
+.tag { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+textarea { width: 100%; min-height: 60vh; font: 13px/1.4 var(--mono); padding: 10px; border-radius: 7px;
+           border: 1px solid var(--line); background: var(--bg); color: var(--fg); tab-size: 2; }
+pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; overflow: auto; margin: 0; }
+#login { position: fixed; inset: 0; background: var(--bg); display: none; align-items: center; justify-content: center; z-index: 5; }
+#login.on { display: flex; }
+#login form { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 24px; width: min(360px, 90vw); }
+#login input { width: 100%; font: inherit; padding: 8px; margin: 12px 0; border-radius: 7px; border: 1px solid var(--line);
+               background: var(--bg); color: var(--fg); }
+#toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--fg); color: var(--bg);
+         padding: 8px 14px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none;
+         max-width: calc(100vw - 32px); }
+#toast.on { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>inky-dash</h1>
+  <span id="state">…</span>
+  <nav>
+    <button data-tab="control" aria-current="true">Control</button>
+    <button data-tab="photos">Photos</button>
+    <button data-tab="settings">Settings</button>
+    <button data-tab="log">Log</button>
+  </nav>
+</header>
+
+<main>
+  <section id="control" class="on">
+    <div class="card">
+      <h2>Panel</h2>
+      <div class="row">
+        <button data-action="prev_screen">◀ Previous</button>
+        <button data-action="next_screen">Next ▶</button>
+        <button data-action="refresh">Refresh</button>
+        <button data-action="resume_schedule">Back to schedule</button>
+        <button data-action="pause_toggle" id="pause">Pause</button>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <select id="screens" aria-label="Screen"></select>
+        <button id="goto" class="primary">Show screen</button>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button data-action="status">Status screen</button>
+        <button data-action="clean">Anti-ghosting clean</button>
+      </div>
+      <p class="muted">Changes reach the panel after a few seconds. A full refresh takes about 30 s.</p>
+      <div class="errors" id="app-errors"></div>
+    </div>
+  </section>
+
+  <section id="photos">
+    <div class="card">
+      <h2>Upload photos</h2>
+      <div id="drop">
+        <p>Drop photos here or</p>
+        <label class="row" style="justify-content:center"><input type="file" id="files" multiple
+               accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"></label>
+        <p class="muted" id="upload-hint"></p>
+      </div>
+      <p class="muted">Photos are stored as they are and cropped on the Pi. For faces and the best crop, use
+        <code>inky-dash prepare</code> on a PC and upload the result.</p>
+      <div class="muted" id="progress"></div>
+    </div>
+    <div class="row"><span class="muted" id="count"></span></div>
+    <div id="grid"></div>
+  </section>
+
+  <section id="settings">
+    <div class="card">
+      <h2>config.json</h2>
+      <p class="muted" id="config-path"></p>
+      <textarea id="config" spellcheck="false" autocomplete="off" aria-label="config.json"></textarea>
+      <div class="errors" id="config-errors"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="check">Check</button>
+        <button id="save" class="primary">Save</button>
+        <button id="reload">Reload from Pi</button>
+        <span class="muted" id="config-state"></span>
+      </div>
+      <p class="muted">API keys stay in <code>.env</code>, which this page can't read. Refer to them as
+        <code>"${NAME}"</code>. Saving keeps a backup next to the file and the service reloads it within a few seconds.</p>
+    </div>
+  </section>
+
+  <section id="log">
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><h2>Log</h2><button id="log-refresh">Refresh</button></div>
+      <pre id="log-text"></pre>
+    </div>
+  </section>
+</main>
+
+<div id="login">
+  <form>
+    <h2>inky-dash</h2>
+    <label for="token" class="muted">Token (web.token in the config)</label>
+    <input type="password" id="token" autocomplete="current-password" required>
+    <button class="primary" type="submit">Log in</button>
+    <div class="errors" id="login-error"></div>
+  </form>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const H = { "X-Requested-With": "inky-dash" };
+let status = null, configMtime = null, configDirty = false;
+
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.classList.add("on");
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove("on"), 3000);
+}
+
+async function api(method, path, body, raw) {
+  const opts = { method, headers: { ...H } };
+  if (raw) { opts.body = raw; opts.headers["Content-Type"] = "application/octet-stream"; }
+  else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers["Content-Type"] = "application/json"; }
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && path !== "/api/login") { showLogin(); throw new Error("log in first"); }
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+
+// ---------------------------------------------------------------- login
+function showLogin() { $("#login").classList.add("on"); $("#token").focus(); }
+$("#login form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await api("POST", "/api/login", { token: $("#token").value });
+    $("#login").classList.remove("on"); $("#token").value = ""; $("#login-error").textContent = "";
+    init();
+  } catch (err) { $("#login-error").textContent = err.message; }
+});
+
+// ---------------------------------------------------------------- tabs
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
+  if (b.dataset.tab !== "settings" && configDirty && $("#settings").classList.contains("on")
+      && !confirm("Leave the editor? Unsaved changes stay here until you reload.")) return;
+  document.querySelectorAll("nav button").forEach((x) => x.setAttribute("aria-current", x === b));
+  document.querySelectorAll("section").forEach((s) => s.classList.toggle("on", s.id === b.dataset.tab));
+  ({ photos: loadPhotos, settings: () => configMtime === null && loadConfig(), log: loadLog })[b.dataset.tab]?.();
+}));
+
+// ---------------------------------------------------------------- status and control
+async function loadStatus() {
+  status = await api("GET", "/api/status");
+  const where = status.screen ? `showing ${status.screen}` : "starting";
+  const extra = [status.override ? "manual" : "on schedule", status.paused ? "PAUSED" : ""].filter(Boolean);
+  $("#state").textContent = `${where} · ${extra.join(" · ")}`;
+  $("#pause").textContent = status.paused ? "Resume updates" : "Pause updates";
+  $("#app-errors").textContent = status.errors.join("\n");
+  const sel = $("#screens"), cur = sel.value;
+  sel.replaceChildren(...status.screens.map((s) => new Option(`${s.name} (${s.type})`, s.name)));
+  if (cur) sel.value = cur;
+  $("#upload-hint").textContent = status.photos
+    ? `Into ${status.photos} · max ${status.max_upload_mb} MB each`
+    : "No photo folder: add a gallery screen or set web.photos.";
+}
+
+async function act(action) {
+  try { await api("POST", "/api/action", { action }); toast("Sent"); setTimeout(loadStatus, 1500); }
+  catch (e) { toast(e.message); }
+}
+document.querySelectorAll("[data-action]").forEach((b) => b.addEventListener("click", () => act(b.dataset.action)));
+$("#goto").addEventListener("click", () => act("goto:" + $("#screens").value));
+
+// ---------------------------------------------------------------- photos
+function fmtSize(n) { return n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.round(n / 1e3) + " kB"; }
+
+async function loadPhotos() {
+  const { photos } = await api("GET", "/api/photos");
+  $("#count").textContent = `${photos.length} photo${photos.length === 1 ? "" : "s"}`;
+  $("#grid").replaceChildren(...photos.map((p) => {
+    const card = document.createElement("div"); card.className = "photo";
+    const img = document.createElement("img");
+    img.loading = "lazy"; img.alt = p.path;
+    img.src = `/api/thumb?f=${encodeURIComponent(p.path)}&v=${p.mtime}`;
+    const meta = document.createElement("div"); meta.className = "meta"; meta.title = p.path;
+    meta.textContent = p.path;
+    if (p.prepared) { const t = document.createElement("span"); t.className = "tag"; t.textContent = "prepared"; meta.append(t); }
+    const row = document.createElement("div"); row.className = "row";
+    const show = document.createElement("button"); show.textContent = "Show now";
+    show.onclick = async () => { try { await api("POST", "/api/show", { f: p.path }); toast("Showing it shortly"); } catch (e) { toast(e.message); } };
+    const del = document.createElement("button"); del.textContent = "Delete"; del.className = "danger";
+    del.onclick = async () => {
+      if (!confirm(`Delete ${p.path} from the Pi?`)) return;
+      try { await api("DELETE", `/api/photos?f=${encodeURIComponent(p.path)}`); card.remove(); toast("Deleted"); }
+      catch (e) { toast(e.message); }
+    };
+    const size = document.createElement("span"); size.className = "muted"; size.textContent = fmtSize(p.size);
+    row.append(show, del, size);
+    card.append(img, meta, row);
+    return card;
+  }));
+}
+
+async function upload(files) {
+  const list = [...files], prog = $("#progress");
+  let ok = 0;
+  for (const [i, f] of list.entries()) {           // one at a time: easy on the Pi's memory
+    prog.textContent = `Uploading ${i + 1}/${list.length}: ${f.name}…`;
+    if (status && f.size > status.max_upload_mb * 1048576) { toast(`${f.name}: larger than ${status.max_upload_mb} MB`); continue; }
+    try { await api("POST", `/api/photos?name=${encodeURIComponent(f.name)}`, undefined, f); ok++; }
+    catch (e) { toast(`${f.name}: ${e.message}`); }
+  }
+  prog.textContent = `Uploaded ${ok} of ${list.length}.`;
+  $("#files").value = "";
+  loadPhotos();
+}
+$("#files").addEventListener("change", (e) => upload(e.target.files));
+const drop = $("#drop");
+["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => upload(e.dataTransfer.files));
+
+// ---------------------------------------------------------------- config
+const editor = $("#config");
+async function loadConfig() {
+  const c = await api("GET", "/api/config");
+  editor.value = c.text; configMtime = c.mtime; configDirty = false;
+  $("#config-path").textContent = c.path; $("#config-errors").textContent = ""; $("#config-state").textContent = "";
+}
+editor.addEventListener("input", () => { configDirty = true; $("#config-state").textContent = "unsaved"; });
+editor.addEventListener("keydown", (e) => {        // Tab indents instead of leaving the editor
+  if (e.key !== "Tab" || e.shiftKey) return;
+  e.preventDefault(); document.execCommand("insertText", false, "  ");
+});
+$("#check").addEventListener("click", async () => {
+  try {
+    const r = await api("POST", "/api/config/check", { text: editor.value });
+    $("#config-errors").textContent = r.errors.join("\n");
+    toast(r.ok ? "Config is valid" : "Config has errors");
+  } catch (e) { toast(e.message); }
+});
+$("#save").addEventListener("click", async () => {
+  try {
+    const r = await api("PUT", "/api/config", { text: editor.value, mtime: configMtime });
+    $("#config-errors").textContent = (r.errors || []).join("\n");
+    if (!r.ok) { toast("Not saved: fix the errors"); return; }
+    configMtime = r.mtime; configDirty = false;
+    $("#config-state").textContent = r.unchanged ? "no changes" : `saved · backup ${r.backup}`;
+    toast(r.unchanged ? "Nothing changed" : "Saved: reloading on the Pi");
+    setTimeout(loadStatus, 3000);
+  } catch (e) { $("#config-errors").textContent = e.message; toast("Not saved"); }
+});
+$("#reload").addEventListener("click", () => {
+  if (!configDirty || confirm("Discard your unsaved changes?")) loadConfig();
+});
+window.addEventListener("beforeunload", (e) => { if (configDirty) e.preventDefault(); });
+
+// ---------------------------------------------------------------- log
+async function loadLog() {
+  const { lines } = await api("GET", "/api/log");
+  const pre = $("#log-text"); pre.textContent = lines.join("\n") || "(nothing yet)";
+  pre.scrollTop = pre.scrollHeight;
+}
+$("#log-refresh").addEventListener("click", loadLog);
+
+async function init() {
+  try { await loadStatus(); } catch (e) { return; }
+  init.timer ??= setInterval(() => loadStatus().catch(() => {}), 15000);
+}
+init();
+</script>
+</body>
+</html>

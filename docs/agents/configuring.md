@@ -112,6 +112,10 @@ Always run `inky-dash schedule --days 7` and check the output against what the u
 
 `buttons.map` has contexts `default`, a screen type (`gallery`, `weather`, `navigation`) or a screen name. Keys are `A`..`D` and `A_long`..`D_long`. Global actions: `next_screen`, `prev_screen`, `refresh`, `resume_schedule`, `status`, `pause_toggle`, `clean`, `shutdown`, `reboot`, `led_toggle`, `none`, `goto:<screen>`. Screen actions: `next_image`, `prev_image`, `favourite` and `hide_image` (gallery); `cycle_view` and `cycle_location` (weather); `next_route`, `prev_route`, `reverse_route` and `next_destination` (navigation); `rescan` (status). `validate` rejects an action that the screen in that context doesn't have.
 
+## Web page
+
+`"web": {"enabled": true, "token": "${INKYDASH_WEB_TOKEN}"}` turns on the page at `http://<pi>:8080/` (photos, panel actions, config editor, log). Put the token (at least 8 characters) in `.env`, never in `config.json`. Optional: `port`, `host`, `photos` (upload folder, relative to the config; default is the first gallery folder), `max_upload_mb`. See DESIGN.md §6.7.
+
 ## Panel-friendly choices
 
 The panel is a Spectra 6 e-paper display: a full refresh takes about 30 s, flashes, and wears the panel over time.

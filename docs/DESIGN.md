@@ -8,6 +8,7 @@
 | Repo | https://github.com/Timmy110/inky-dash |
 
 ### Changelog
+- **v0.6**: optional **web page** (§6.7) to upload photos as they are, show one now, edit `config.json` and send button actions from a phone or PC. Off by default, behind a token. SCP and `inky-dash prepare` stay the route for the best crops.
 - **v0.5** (review against the `inky` driver source): dashboards render in **palette mode (`P`)** and screens return a **`Frame`**, because RGB drawing dithers at every saturation (§7.3). The refresh check uses a **content hash** that ignores the "updated" footer. **Precedence changed: traffic alert > manual override > schedule.** Gallery picks are tied to a persisted **slot**, so restarts don't change the photo. `until` may cross midnight, and `only_on` is the counterpart of `skip_on`. Clean cycle duration corrected and made configurable. Button action `quiet_toggle` renamed **`pause_toggle`**; shutdown draws a "safe to unplug" screen. **One image pipeline** shared by the PC and the Pi. New tile style **`stadia-toner`** (pure black/white) is the `auto` default. Hardware **test card** added to M0. Clock-sync fallback, watchdog, rollback that reinstalls dependencies, per-user paths.
 - **v0.4** (design review): rules can **rotate** between screens. New **`quiet`** screen type (clean, then one image, no refreshes) replaces `night_clean`. **Holidays/off days** with `skip_on`. Navigation **traffic alert takeover**. Weather adds rain nowcast, air quality and pollen, UV and official warnings, using **priority flex slots**. Photos are **prepared on the PC** (`inky-dash prepare`) and uploaded over SSH/SCP. **Install and update** via git clone + `inky-dash update` with rollback.
 - **v0.3:** defaults set to **landscape** (primary) and English, with portrait as a secondary layout. Navigation is built around **live traffic**, with **multiple routing providers** (TomTom, HERE, Mapbox, Google, OSRM, ORS) in a fallback chain per mode. Alternatives are shown only when **close in time**, can be switched with a button, and stay selected across refreshes. Comparison against usual times, jams on the map and departure-time forecast. Both map tile styles (Stadia Toner Lite, OSM) are options. A draft context-sensitive button design was added (§6.5, to be revisited).
@@ -333,7 +334,7 @@ class GallerySource(Protocol):
 - **Picks are tied to a slot.** A slot is (rule name, trigger instant, rotation step or refresh number). The first render of a slot advances the selection and stores `slot → image` in `state/`. Rendering the same slot again (after a restart, a config reload or a deferred update) returns the same image. So a restart never changes the photo or costs a refresh, and recovery stays stateless in effect (§5.6).
 
 #### Preparing photos on the PC (`inky-dash prepare`)
-Photos reach the Pi over **SSH/SCP** (WinSCP or `scp`). No Samba or sync service runs on the Pi. The heavy, quality-critical work is done **on your PC** before upload:
+Photos reach the Pi over **SSH/SCP** (WinSCP or `scp`), or unprepared through the optional web page (§6.7). No Samba or sync service runs on the Pi. The heavy, quality-critical work is done **on your PC** before upload:
 
 ```
 PC> inky-dash prepare D:\Photos\Holiday --out .\prepared --preview
@@ -611,6 +612,27 @@ Screen types declare their actions (`actions: ClassVar[dict[str, Action]]`), and
 ```
 
 Leaving out `map` gives the default table above.
+
+### 6.7 Web page (optional)
+
+A small page served by the service itself, for the things that otherwise need SSH:
+
+- **Photos:** upload (several at once, stored as they are), thumbnails, delete, and **show now**, which pins the photo on the gallery screen like a button press (manual override until the next schedule trigger). Uploads are not converted: the shared pipeline (§6.2) crops and tunes them when shown. Faces get the simpler centre crop, so `inky-dash prepare` stays the better route for photos that matter. Prepared pairs (`x-landscape.png` + `x-portrait.png`) can be uploaded too.
+- **Panel:** next/previous, refresh, back to schedule, pause, status, clean, show screen X. Shutdown and reboot are left to the buttons.
+- **Settings:** a text editor for `config.json`. Save validates with the same models as `inky-dash validate`, refuses to save an invalid config or to overwrite a file that changed since it was loaded, keeps the last 10 versions as `config.json.web-<timestamp>.bak`, and the service reloads it. Comments are kept because the text is saved as typed. `.env` (API keys) is never readable through the page.
+- **Log:** the last 300 log lines.
+
+```jsonc
+"web": { "enabled": true, "port": 8080, "token": "${INKYDASH_WEB_TOKEN}" }   // token in .env
+// optional: "host" (default 0.0.0.0), "photos" (upload folder), "max_upload_mb" (30)
+```
+
+Design choices:
+- **Stdlib `http.server` in a thread of the service**, no extra dependencies and a few MB of RAM (the service has `MemoryMax=300M`). One page with inline JS and CSS, no CDN.
+- **The page never changes app state itself.** Show-now, actions, rescans and config reloads go through the main loop's event queue, like button presses, so the loop stays single-threaded.
+- **Memory:** uploads are streamed to disk in 64 kB chunks and checked with `Image.verify()` (no decode). Only thumbnails are decoded, one at a time, at reduced scale, and cached in `state/thumbs/`.
+- **Security:** meant for the home LAN, never for port forwarding. Every API call needs the token (Bearer header or an HttpOnly `SameSite=Strict` cookie set by logging in). Writes also need an `X-Requested-With` header, which a cross-site form can't send. Photo paths are resolved and must stay inside the photo folder. The file extension comes from the detected image format, never from the uploaded name, and uploads never overwrite.
+- If `config.json` is invalid at startup, the `web` section is still read on its own, so the page can be used to fix the config.
 
 ### 6.6 Suggested extra screen types (later)
 

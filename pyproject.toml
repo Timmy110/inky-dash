@@ -34,7 +34,7 @@ inky-dash = "inkydash.cli:main"
 include = ["inkydash*"]
 
 [tool.setuptools.package-data]
-inkydash = ["i18n/*.json", "render/fonts/*"]
+inkydash = ["i18n/*.json", "render/fonts/*", "web/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
