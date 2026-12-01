@@ -1185,7 +1185,7 @@
             }
           ],
           "default": null,
-          "description": "folder that uploads go to, relative to this file; default: the first folder of the first gallery screen",
+          "description": "the page's photo folder (uploads can go into its subfolders), relative to this file; default: the folder that holds every gallery screen's folder",
           "title": "Photos"
         },
         "max_upload_mb": {

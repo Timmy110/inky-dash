@@ -254,14 +254,19 @@ class App:
             src.force_rescan()
 
     def show_photo(self, file: Path) -> bool:
-        """Pin `file` on the first gallery screen whose folder holds it, like a button press."""
+        """Pin `file` on the gallery screen that is most specifically about it, like a button
+        press: the deepest folder that holds it (photos/family beats an all-photos screen on
+        photos), then the screen with the fewest folders (a `family` screen beats one that mixes
+        family and nature), then config order."""
         from inkydash.screens.gallery import pin_image
 
         now = utcnow()
-        for name, opts, src in self._gallery_sources():
+        matches = []
+        for i, (name, opts, src) in enumerate(self._gallery_sources()):
             item_id = src.item_id_for(file)
-            if item_id is None:
-                continue
+            if item_id is not None:
+                matches.append((-len(src.path.resolve().parts), len(opts.specs()), i, name, opts, src, item_id))
+        for *_, name, opts, src, item_id in sorted(matches, key=lambda m: m[:3]):
             src.force_rescan()
             w = self.want(now)
             slot = w.slot if w.screen == name else f"override:{name}"

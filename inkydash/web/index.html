@@ -39,7 +39,12 @@ button:disabled { opacity: .5; cursor: default; }
 .errors:empty { display: none; }
 #drop { border: 2px dashed var(--line); border-radius: 10px; padding: 20px; text-align: center; color: var(--muted); }
 #drop.over { border-color: var(--accent); color: var(--fg); }
-#grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.group { margin-top: 20px; }
+.group h3 { font-size: 15px; margin: 0 0 8px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.warn { color: var(--danger); font-size: 13px; font-weight: normal; }
+input[type="text"] { font: inherit; padding: 7px 10px; border-radius: 7px; border: 1px solid var(--line);
+                     background: var(--bg); color: var(--fg); }
 .photo { background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .photo img { width: 100%; aspect-ratio: 5/3; object-fit: cover; display: block; background: var(--line); }
 .photo .meta { padding: 6px 8px 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -106,6 +111,11 @@ pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; o
   <section id="photos">
     <div class="card">
       <h2>Upload photos</h2>
+      <div class="row" style="margin-bottom:12px">
+        <label for="upload-folder" class="muted">Into</label>
+        <select id="upload-folder"></select>
+        <input type="text" id="new-folder" placeholder="new folder, e.g. family" hidden>
+      </div>
       <div id="drop">
         <p>Drop photos here or</p>
         <label class="row" style="justify-content:center"><input type="file" id="files" multiple
@@ -116,8 +126,11 @@ pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; o
         <code>inky-dash prepare</code> on a PC and upload the result.</p>
       <div class="muted" id="progress"></div>
     </div>
-    <div class="row"><span class="muted" id="count"></span></div>
-    <div id="grid"></div>
+    <div class="row">
+      <select id="filter" aria-label="Folder to show"></select>
+      <span class="muted" id="count"></span>
+    </div>
+    <div id="groups"></div>
   </section>
 
   <section id="settings">
@@ -210,7 +223,7 @@ async function loadStatus() {
   if (cur) sel.value = cur;
   showScreen(status.shown);
   $("#upload-hint").textContent = status.photos
-    ? `Into ${status.photos} · max ${status.max_upload_mb} MB each`
+    ? `Photo folder ${status.photos} · max ${status.max_upload_mb} MB each`
     : "No photo folder: add a gallery screen or set web.photos.";
 }
 
@@ -241,45 +254,112 @@ $("#goto").addEventListener("click", () => act("goto:" + $("#screens").value));
 // ---------------------------------------------------------------- photos
 function fmtSize(n) { return n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.round(n / 1e3) + " kB"; }
 
+const NEW = "\u0000new";
+let folders = [];
+const folderLabel = (f) => f === "" ? "(top folder)" : f;
+const remember = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+const recall = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+
+function fillSelect(sel, options, wanted) {
+  sel.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
+  if (options.some(([v]) => v === wanted)) sel.value = wanted;
+}
+
+function fillFolderSelects() {
+  const up = $("#upload-folder");
+  fillSelect(up, [...folders.map((f) => [f.path, folderLabel(f.path)]), [NEW, "New folder…"]],
+             up.value || recall("upload-folder") || "");
+  $("#new-folder").hidden = up.value !== NEW;
+  const total = folders.reduce((n, f) => n + f.count, 0);
+  fillSelect($("#filter"), [["*", `All folders (${total})`],
+                            ...folders.map((f) => [f.path, `${folderLabel(f.path)} (${f.count})`])],
+             $("#filter").value || recall("filter") || "*");
+}
+$("#upload-folder").addEventListener("change", (e) => {
+  $("#new-folder").hidden = e.target.value !== NEW;
+  if (e.target.value === NEW) $("#new-folder").focus(); else remember("upload-folder", e.target.value);
+});
+$("#filter").addEventListener("change", (e) => { remember("filter", e.target.value); loadPhotos(); });
+
+function groupHeading(f) {
+  const h = document.createElement("h3");
+  h.append(folderLabel(f.path));
+  const where = document.createElement("span");
+  if (f.screens.length) {
+    where.className = "muted";
+    where.textContent = `on ${f.screens.join(", ")}`;
+  } else {
+    where.className = "warn";
+    where.textContent = "not on any gallery screen: add it to one in Settings";
+  }
+  h.append(where);
+  return h;
+}
+
 async function loadPhotos() {
-  const { photos } = await api("GET", "/api/photos");
-  $("#count").textContent = `${photos.length} photo${photos.length === 1 ? "" : "s"}`;
-  $("#grid").replaceChildren(...photos.map((p) => {
-    const card = document.createElement("div"); card.className = "photo";
-    const img = document.createElement("img");
-    img.loading = "lazy"; img.alt = p.path;
-    img.src = `/api/thumb?f=${encodeURIComponent(p.path)}&v=${p.mtime}`;
-    const meta = document.createElement("div"); meta.className = "meta"; meta.title = p.path;
-    meta.textContent = p.path;
-    if (p.prepared) { const t = document.createElement("span"); t.className = "tag"; t.textContent = "prepared"; meta.append(t); }
-    const row = document.createElement("div"); row.className = "row";
-    const show = document.createElement("button"); show.textContent = "Show now";
-    show.onclick = async () => { try { await api("POST", "/api/show", { f: p.path }); toast("Showing it shortly"); } catch (e) { toast(e.message); } };
-    const del = document.createElement("button"); del.textContent = "Delete"; del.className = "danger";
-    del.onclick = async () => {
-      if (!confirm(`Delete ${p.path} from the Pi?`)) return;
-      try { await api("DELETE", `/api/photos?f=${encodeURIComponent(p.path)}`); card.remove(); toast("Deleted"); }
-      catch (e) { toast(e.message); }
-    };
-    const size = document.createElement("span"); size.className = "muted"; size.textContent = fmtSize(p.size);
-    row.append(show, del, size);
-    card.append(img, meta, row);
-    return card;
+  const [{ folders: fs }, { photos }] = await Promise.all([api("GET", "/api/folders"), api("GET", "/api/photos")]);
+  folders = fs;
+  fillFolderSelects();
+  const filter = $("#filter").value;
+  const groups = folders.filter((f) => filter === "*" || f.path === filter)
+                        .filter((f) => f.count || filter !== "*" || f.path === "" && !photos.length);
+  const shown = photos.filter((p) => filter === "*" || p.folder === filter);
+  $("#count").textContent = `${shown.length} photo${shown.length === 1 ? "" : "s"}`;
+  $("#groups").replaceChildren(...groups.map((f) => {
+    const g = document.createElement("div"); g.className = "group";
+    const grid = document.createElement("div"); grid.className = "grid";
+    grid.append(...shown.filter((p) => p.folder === f.path).map(photoCard));
+    g.append(groupHeading(f), grid);
+    return g;
   }));
+}
+
+function photoCard(p) {
+  const card = document.createElement("div"); card.className = "photo";
+  const img = document.createElement("img");
+  img.loading = "lazy"; img.alt = p.path;
+  img.src = `/api/thumb?f=${encodeURIComponent(p.path)}&v=${p.mtime}`;
+  const meta = document.createElement("div"); meta.className = "meta"; meta.title = p.path;
+  meta.textContent = p.path.slice(p.folder ? p.folder.length + 1 : 0);
+  if (p.prepared) { const t = document.createElement("span"); t.className = "tag"; t.textContent = "prepared"; meta.append(t); }
+  const row = document.createElement("div"); row.className = "row";
+  const show = document.createElement("button"); show.textContent = "Show now";
+  show.onclick = async () => { try { await api("POST", "/api/show", { f: p.path }); toast("Showing it shortly"); } catch (e) { toast(e.message); } };
+  const del = document.createElement("button"); del.textContent = "Delete"; del.className = "danger";
+  del.onclick = async () => {
+    if (!confirm(`Delete ${p.path} from the Pi?`)) return;
+    try { await api("DELETE", `/api/photos?f=${encodeURIComponent(p.path)}`); toast("Deleted"); loadPhotos(); }
+    catch (e) { toast(e.message); }
+  };
+  const size = document.createElement("span"); size.className = "muted"; size.textContent = fmtSize(p.size);
+  row.append(show, del, size);
+  card.append(img, meta, row);
+  return card;
 }
 
 async function upload(files) {
   const list = [...files], prog = $("#progress");
+  let folder = $("#upload-folder").value;
+  if (folder === NEW) {
+    folder = $("#new-folder").value.trim().replace(/^\/+|\/+$/g, "");
+    if (!folder) { toast("Type a name for the new folder first"); $("#new-folder").focus(); $("#files").value = ""; return; }
+  }
   let ok = 0;
   for (const [i, f] of list.entries()) {           // one at a time: easy on the Pi's memory
     prog.textContent = `Uploading ${i + 1}/${list.length}: ${f.name}…`;
     if (status && f.size > status.max_upload_mb * 1048576) { toast(`${f.name}: larger than ${status.max_upload_mb} MB`); continue; }
-    try { await api("POST", `/api/photos?name=${encodeURIComponent(f.name)}`, undefined, f); ok++; }
+    try {
+      await api("POST", `/api/photos?name=${encodeURIComponent(f.name)}&folder=${encodeURIComponent(folder)}`,
+                undefined, f);
+      ok++;
+    }
     catch (e) { toast(`${f.name}: ${e.message}`); }
   }
-  prog.textContent = `Uploaded ${ok} of ${list.length}.`;
+  prog.textContent = `Uploaded ${ok} of ${list.length} into ${folderLabel(folder)}.`;
   $("#files").value = "";
-  loadPhotos();
+  if (ok) { remember("upload-folder", folder); $("#upload-folder").value = ""; $("#new-folder").value = ""; }
+  await loadPhotos();
+  if (ok) { $("#upload-folder").value = folder; $("#new-folder").hidden = true; }
 }
 $("#files").addEventListener("change", (e) => upload(e.target.files));
 const drop = $("#drop");

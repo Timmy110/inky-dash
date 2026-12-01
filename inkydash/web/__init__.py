@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import re
 import secrets
 import threading
@@ -59,6 +60,11 @@ class LogBuffer(logging.Handler):
             self.lines.append(self.format(record))
         except Exception:
             pass
+
+
+def _skipped(rel: Path) -> bool:
+    """Hidden files and folders (in-progress uploads) and `prepare` preview folders."""
+    return any(part.startswith(".") or part == "_preview" for part in rel.parts)
 
 
 class HttpError(Exception):
@@ -117,15 +123,65 @@ class WebServer:
     def config_path(self) -> Path | None:
         return Path(self.app.config_path) if self.app.config_path else None
 
+    def gallery_folders(self) -> list[tuple[str, Path]]:
+        """(screen name, resolved folder) for every folder of every gallery screen, in config order."""
+        out = []
+        for name, opts in self.app.config.screens.items():
+            if opts.type == "gallery":
+                out.extend((name, Path(spec.path).expanduser().resolve()) for spec in opts.specs())
+        return out
+
     def photo_folder(self) -> Path | None:
+        """The page's photo root: `web.photos`, else the deepest folder that holds every
+        gallery folder (photos/nature + photos/family → photos), as long as that is one of
+        them or sits below the config file's folder; else the first gallery folder."""
         config = self.app.config
         if config.web.photos:
             return Path(config.web.photos).expanduser()
-        for opts in config.screens.values():
-            if opts.type == "gallery":
-                for spec in opts.specs():
-                    return Path(spec.path).expanduser()
-        return None
+        folders = [f for _, f in self.gallery_folders()]
+        if not folders:
+            return None
+        try:
+            common = Path(os.path.commonpath(folders))
+        except ValueError:                  # different drives
+            return folders[0]
+        base = self.config_path.resolve().parent if self.config_path else None
+        if common in folders or (base is not None and common.is_relative_to(base) and common != base):
+            return common
+        return folders[0]
+
+    def subfolder(self, rel: str, create: bool = False) -> Path:
+        """A folder inside the photo root, from a relative path typed on the page."""
+        root = self.photo_folder()
+        if root is None:
+            raise HttpError(404, "no photo folder: add a gallery screen or set web.photos")
+        parts = [part.strip() for part in rel.replace("\\", "/").split("/") if part.strip()]
+        if any(part.startswith(".") or part != safe_name(part + ".x") for part in parts):
+            raise HttpError(400, "folder names may use letters, digits, spaces, '.', '_' and '-'")
+        folder = root.joinpath(*parts)
+        if create:
+            folder.mkdir(parents=True, exist_ok=True)
+        elif not folder.is_dir():
+            raise HttpError(404, f"no folder {rel!r}")
+        return folder
+
+    def folders(self) -> list[dict[str, Any]]:
+        """The photo root and its subfolders, with their photo counts and the gallery screens
+        that show them (a screen shows its folder and everything below it)."""
+        root = self.photo_folder()
+        if root is None or not root.is_dir():
+            return []
+        galleries = self.gallery_folders()
+        dirs = [root, *sorted(d for d in root.rglob("*") if d.is_dir() and not _skipped(d.relative_to(root)))]
+        out = []
+        for d in dirs:
+            r = d.resolve()
+            count = sum(1 for f in d.iterdir() if f.is_file() and f.suffix.lower() in EXTENSIONS
+                        and not f.name.startswith("."))
+            screens = list(dict.fromkeys(n for n, g in galleries if r.is_relative_to(g)))
+            rel = d.relative_to(root).as_posix()
+            out.append({"path": "" if rel == "." else rel, "count": count, "screens": screens})
+        return out
 
     def photo_file(self, rel: str) -> Path:
         """`rel` inside the photo folder, refusing anything that escapes it."""
@@ -194,13 +250,15 @@ class WebServer:
             return []
         out = []
         for p in folder.rglob("*"):
-            if p.suffix.lower() not in EXTENSIONS or "_preview" in p.parts or p.name.startswith(".") \
-                    or not p.is_file():
+            rel = p.relative_to(folder)
+            if p.suffix.lower() not in EXTENSIONS or _skipped(rel) or not p.is_file():
                 continue
             st = p.stat()
-            out.append({"path": p.relative_to(folder).as_posix(), "size": st.st_size, "mtime": int(st.st_mtime),
+            parent = rel.parent.as_posix()
+            out.append({"path": rel.as_posix(), "folder": "" if parent == "." else parent,
+                        "size": st.st_size, "mtime": int(st.st_mtime),
                         "prepared": p.stem.endswith(("-landscape", "-portrait"))})
-        out.sort(key=lambda d: (-d["mtime"], d["path"]))
+        out.sort(key=lambda d: (d["folder"], -d["mtime"], d["path"]))
         return out
 
     def thumbnail(self, rel: str) -> bytes:
@@ -232,18 +290,21 @@ class WebServer:
                 old.unlink(missing_ok=True)
             return data
 
-    def upload(self, name: str, body, length: int) -> dict[str, Any]:
+    def upload(self, name: str, body, length: int, subfolder: str = "") -> dict[str, Any]:
         from PIL import Image
 
         from inkydash import imaging  # noqa: F401  (registers the HEIC opener when pillow-heif is there)
 
-        folder = self.photo_folder()
-        if folder is None:
+        root = self.photo_folder()
+        if root is None:
             raise HttpError(404, "no photo folder: add a gallery screen or set web.photos")
+        folder = root
         if length <= 0:
             raise HttpError(411, "empty upload")
         if length > self.cfg.max_upload_mb << 20:
             raise HttpError(413, f"larger than {self.cfg.max_upload_mb} MB (web.max_upload_mb)")
+        if subfolder:
+            folder = self.subfolder(subfolder, create=True)
         folder.mkdir(parents=True, exist_ok=True)
         tmp = folder / f".upload-{secrets.token_hex(6)}.part"    # dot file: the gallery skips it
         try:
@@ -272,7 +333,7 @@ class WebServer:
             tmp.unlink(missing_ok=True)
         log.info("web: uploaded %s (%.1f MB)", dest.name, length / 1e6)
         self.app.events.put(self.app.rescan_galleries)
-        return {"path": dest.relative_to(folder).as_posix()}
+        return {"path": dest.relative_to(root).as_posix()}
 
     def delete(self, rel: str) -> None:
         p = self.photo_file(rel)
@@ -432,12 +493,14 @@ def _handler(web: WebServer) -> type[BaseHTTPRequestHandler]:
             route = (method, path)
             if route == ("GET", "/api/status"):
                 self._json(web.status())
+            elif route == ("GET", "/api/folders"):
+                self._json({"folders": web.folders()})
             elif route == ("GET", "/api/photos"):
                 self._json({"photos": web.photos(), "folder": str(web.photo_folder() or "")})
             elif route == ("POST", "/api/photos"):
                 n = int(self.headers.get("Content-Length") or 0)
                 self.body_read = n <= web.cfg.max_upload_mb << 20      # upload() reads it unless refused
-                self._json(web.upload(q.get("name", "photo"), self.rfile, n), 201)
+                self._json(web.upload(q.get("name", "photo"), self.rfile, n, q.get("folder", "")), 201)
             elif route == ("DELETE", "/api/photos"):
                 web.delete(q.get("f", ""))
                 self._json({"ok": True})

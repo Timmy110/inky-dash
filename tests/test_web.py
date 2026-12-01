@@ -246,3 +246,64 @@ def test_unchanged_screen_after_restart_still_gets_a_picture(app):
     app.step(NOW)
     assert app.backend.shown == shown_before
     assert (app.store.root / "current.png").is_file()
+
+
+# ---------------------------------------------------------------- several gallery folders
+@pytest.fixture
+def folders_app(tmp_path, photos, monkeypatch):
+    """`photos` mixes photos/nature and photos/family; `family` shows only photos/family.
+    The 5 fixture photos sit in photos/ itself, which no screen shows."""
+    for sub in ("nature", "family"):
+        (photos / sub).mkdir()
+    (photos / "family" / "beach.jpg").write_bytes(jpeg())
+    (photos / "nature" / "tree.jpg").write_bytes(jpeg(color=(30, 160, 30)))
+    data = config_dict(photos)
+    data["buttons"] = {"enabled": False}
+    shots = data["screens"]["photos"].pop("source")
+    data["screens"]["photos"]["sources"] = [f"{shots}/nature", f"{shots}/family"]
+    data["screens"]["family"] = {"type": "gallery", "source": f"{shots}/family"}
+    data["web"] = {"enabled": True, "host": "127.0.0.1", "port": 0, "token": TOKEN}
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    a = App(str(cfg), driver="file", out_dir=str(tmp_path / "out"))
+    a.running = True
+    a._sync_web()
+    yield a
+    a.web.stop()
+    a.executor.shutdown(wait=True)
+
+
+def test_photo_root_holds_every_gallery_folder(folders_app, photos):
+    assert folders_app.web.photo_folder().resolve() == photos.resolve()
+
+
+def test_folders_list_counts_and_screens(folders_app):
+    fs = {f["path"]: f for f in Client(folders_app.web.port).json("GET", "/api/folders")[1]["folders"]}
+    assert set(fs) == {"", "family", "nature"}
+    assert fs[""] == {"path": "", "count": 5, "screens": []}          # not on any screen: the page warns
+    assert fs["family"]["screens"] == ["photos", "family"] and fs["family"]["count"] == 1
+    assert fs["nature"]["screens"] == ["photos"]
+    photos = Client(folders_app.web.port).json("GET", "/api/photos")[1]["photos"]
+    assert {"path": "family/beach.jpg", "folder": "family"}.items() <= next(
+        p for p in photos if p["path"] == "family/beach.jpg").items()
+
+
+def test_upload_into_existing_and_new_folders(folders_app, photos):
+    c = Client(folders_app.web.port)
+    assert c.json("POST", "/api/photos?name=kid.jpg&folder=family", raw=jpeg())[1]["path"] == "family/kid.jpg"
+    assert (photos / "family" / "kid.jpg").is_file()
+    r = c.json("POST", "/api/photos?name=alps.jpg&folder=trips/2026%20summer", raw=jpeg())[1]
+    assert r["path"] == "trips/2026 summer/alps.jpg"
+    for bad in ("../outside", ".hidden", "a/../../b", "we*ird"):
+        assert c.json("POST", f"/api/photos?name=x.jpg&folder={bad}", raw=jpeg())[0] == 400, bad
+    assert not (photos.parent / "outside").exists()
+
+
+def test_show_now_prefers_the_most_specific_screen(folders_app, photos):
+    c = Client(folders_app.web.port)
+    assert c.json("POST", "/api/show", {"f": "family/beach.jpg"})[0] == 202
+    drain(folders_app)
+    assert folders_app.override.screen == "family"          # not "photos", though it's listed first
+    c.json("POST", "/api/show", {"f": "nature/tree.jpg"})
+    drain(folders_app)
+    assert folders_app.override.screen == "photos"

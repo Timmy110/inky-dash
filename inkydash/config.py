@@ -169,8 +169,8 @@ class WebConfig(Strict):
         None, description="password for the page, at least 8 characters; keep it in .env and write "
                           "\"${INKYDASH_WEB_TOKEN}\" here")
     photos: str | None = Field(
-        None, description="folder that uploads go to, relative to this file; default: the first folder "
-                          "of the first gallery screen")
+        None, description="the page's photo folder (uploads can go into its subfolders), relative to this "
+                          "file; default: the folder that holds every gallery screen's folder")
     max_upload_mb: int = Field(30, ge=1, le=200)
 
     @model_validator(mode="after")
