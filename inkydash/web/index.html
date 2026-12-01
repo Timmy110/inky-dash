@@ -104,9 +104,16 @@ pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; o
 .note { background: var(--warn-bg); border-radius: 7px; padding: 8px 12px; font-size: 13px; margin: 8px 0; }
 @media (max-width: 600px) { .f-row { grid-template-columns: 1fr; } .f-label { padding-top: 0; } }
 /* control tab: panel and controls on the left, schedule on the right */
-.control-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); gap: 16px; align-items: start; }
+.control-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); gap: 16px; }
 .control-grid > div { min-width: 0; }
-@media (max-width: 900px) { .control-grid { grid-template-columns: 1fr; } }
+/* the schedule takes the height of the left column (it doesn't add any) and scrolls inside */
+.control-grid > .side { position: relative; }
+.control-grid > .side > .card { position: absolute; inset: 0 0 16px 0; display: flex; flex-direction: column; margin: 0; }
+#sched { flex: 1; min-height: 0; overflow-y: auto; margin-right: -8px; padding-right: 8px; }
+@media (max-width: 900px) {
+  .control-grid { grid-template-columns: 1fr; }
+  .control-grid > .side > .card { position: static; margin-bottom: 16px; }
+}
 /* schedule overview */
 .sched-day { margin-top: 14px; }
 .sched-day h3 { font-size: 14px; margin: 0 0 6px; display: flex; gap: 6px; align-items: baseline; }
@@ -170,7 +177,7 @@ pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; o
       <div class="errors" id="app-errors"></div>
     </div>
    </div>
-   <div>
+   <div class="side">
     <div class="card">
       <div class="row" style="justify-content:space-between">
         <h2 style="margin:0">Schedule</h2>
@@ -341,7 +348,7 @@ $("#screen-img").addEventListener("load", (e) => {
 });
 
 // ---------------------------------------------------------------- schedule overview
-let schedDays = 1;
+let schedDays = 1, schedFocus = true;     // scroll to "now" on the first load and on a range change
 try { schedDays = +(localStorage.getItem("sched-days") || 1); } catch (e) {}
 
 async function loadSchedule() {
@@ -385,9 +392,16 @@ async function loadSchedule() {
     }
     return box;
   }));
+  const nowRow = $("#sched .sched-row.now");
+  if (schedFocus && nowRow) {
+    const box = $("#sched");
+    box.scrollTop = nowRow.offsetTop - box.offsetTop - 40;
+  }
+  schedFocus = false;
 }
 document.querySelectorAll("#sched-range button").forEach((b) => b.addEventListener("click", () => {
   schedDays = +b.dataset.days;
+  schedFocus = true;
   try { localStorage.setItem("sched-days", String(schedDays)); } catch (e) {}
   loadSchedule().catch((e) => toast(e.message));
 }));
