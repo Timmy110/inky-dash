@@ -28,7 +28,7 @@ VIEWS = ("overview", "hourly", "daily")
 
 class WeatherOptions(ScreenOptions):
     type: Literal["weather"] = "weather"
-    location: str | list[str]
+    location: str | list[str] = Field(json_schema_extra={"x-ref": "locations"})
     blocks: dict[str, bool | int] = {}
     uv_threshold: float = 6
     pollen_types: list[str] = ["grass", "birch"]

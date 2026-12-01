@@ -17,7 +17,7 @@ from inkydash.screens.base import Action, Frame, RenderContext, ScreenOptions
 
 class QuietOptions(ScreenOptions):
     type: Literal["quiet"] = "quiet"
-    show: str | None = None                                  # a screen name; None = blank white panel
+    show: str | None = Field(None, json_schema_extra={"x-ref": "screens"})   # None = blank white panel
     clean: bool | Literal["before"] = "before"
     clean_cycles: int = Field(1, ge=1, le=5)
 

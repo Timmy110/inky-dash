@@ -44,6 +44,7 @@ THUMB_SIZE = 320
 MAX_THUMBS = 500
 KEEP_BACKUPS = 10
 WEB_ACTIONS = {"refresh", "resume_schedule", "status", "pause_toggle", "clean"}
+STATIC = {"/settings.js": "text/javascript; charset=utf-8"}    # files next to index.html, by URL
 FORMAT_EXT = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp", "HEIF": ".heic"}
 
 
@@ -376,6 +377,30 @@ class WebServer:
             return e.errors
         return []
 
+    def schema(self) -> dict[str, Any]:
+        """The config schema, built from the running code, plus suggestions for free-text fields."""
+        from zoneinfo import available_timezones
+
+        from inkydash.config import json_schema
+
+        langs = sorted(p.stem for p in resources.files("inkydash.i18n").iterdir() if p.name.endswith(".json"))
+        return {"schema": json_schema(), "timezones": sorted(available_timezones()), "languages": langs}
+
+    @staticmethod
+    def parse_config(text: str) -> dict[str, Any]:
+        """JSONC text → data for the form view; `comments` says whether saving it as JSON drops some."""
+        from inkydash import jsonc
+
+        try:
+            data = jsonc.loads(text)
+        except ValueError as e:
+            return {"errors": [f"not valid JSON: {e}"]}
+        if not isinstance(data, dict):
+            return {"errors": ["the config must be a JSON object"]}
+        # strip_jsonc also drops trailing commas, which the JSON written from the form loses harmlessly
+        has_comments = jsonc.strip_jsonc(text).strip() != jsonc._strip_trailing_commas(text).strip()
+        return {"data": data, "comments": has_comments}
+
     def write_config(self, text: str, mtime: str | None) -> dict[str, Any]:
         p = self.config_path
         if p is None or not p.is_file():
@@ -472,6 +497,10 @@ def _handler(web: WebServer) -> type[BaseHTTPRequestHandler]:
                                                        "style-src 'self' 'unsafe-inline'; "
                                                        "script-src 'self' 'unsafe-inline'; frame-ancestors 'none'"})
                 return
+            if method in ("GET", "HEAD") and path in STATIC:
+                body = resources.files("inkydash.web").joinpath(path[1:]).read_bytes()
+                self._send(200, body, STATIC[path], {"Cache-Control": "no-cache"})
+                return
             if not path.startswith("/api/"):
                 raise HttpError(404, "not found")
             if method != "GET" and self.headers.get(CSRF_HEADER) != "inky-dash":
@@ -517,6 +546,10 @@ def _handler(web: WebServer) -> type[BaseHTTPRequestHandler]:
             elif route == ("POST", "/api/action"):
                 web.action(str(self._body_json().get("action", "")))
                 self._json({"ok": True}, 202)
+            elif route == ("GET", "/api/schema"):
+                self._json(web.schema())
+            elif route == ("POST", "/api/config/parse"):
+                self._json(web.parse_config(str(self._body_json().get("text", ""))))
             elif route == ("GET", "/api/config"):
                 self._json(web.read_config())
             elif route == ("POST", "/api/config/check"):

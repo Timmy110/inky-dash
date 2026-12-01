@@ -57,8 +57,8 @@ class Location(Strict):
 class Rule(Strict):
     name: str
     when: When
-    screen: str | None = None
-    screens: list[str] | None = None
+    screen: str | None = Field(None, json_schema_extra={"x-ref": "screens"})
+    screens: list[str] | None = Field(None, json_schema_extra={"x-ref": "screens"})
     rotate_every: Duration | None = None
     enabled: bool = True
     expires: datetime | None = Field(
@@ -200,7 +200,7 @@ class Config(Strict):
     display: DisplayConfig = DisplayConfig()
     locale: LocaleConfig = LocaleConfig()
     holidays: HolidaysConfig = HolidaysConfig()
-    off_days: list[str] = []
+    off_days: list[str] = Field([], json_schema_extra={"items": {"type": "string", "x-widget": "off-day"}})
     locations: dict[str, Location] = {}
     providers: ProvidersConfig = ProvidersConfig()
     screens: dict[str, ScreenOpts]  # type: ignore[valid-type]
@@ -208,7 +208,7 @@ class Config(Strict):
     remove_expired_rules: bool = Field(
         False, description="delete schedule rules from this file once their 'expires' has passed "
                            "(a timestamped .bak copy is kept)")
-    default_screen: str
+    default_screen: str = Field(json_schema_extra={"x-ref": "screens"})
     buttons: ButtonsConfig = ButtonsConfig()
     web: WebConfig = WebConfig()
 

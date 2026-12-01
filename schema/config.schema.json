@@ -14,7 +14,8 @@
           ],
           "pattern": "^\\d+[smhd]$",
           "title": "Poll",
-          "type": "string"
+          "type": "string",
+          "x-widget": "duration"
         },
         "delay_over": {
           "default": "10m",
@@ -24,7 +25,8 @@
           ],
           "pattern": "^\\d+[smhd]$",
           "title": "Delay Over",
-          "type": "string"
+          "type": "string",
+          "x-widget": "duration"
         },
         "hysteresis": {
           "default": "3m",
@@ -34,7 +36,8 @@
           ],
           "pattern": "^\\d+[smhd]$",
           "title": "Hysteresis",
-          "type": "string"
+          "type": "string",
+          "x-widget": "duration"
         }
       },
       "required": [
@@ -61,7 +64,8 @@
           ],
           "pattern": "^\\d+[smhd]$",
           "title": "Within",
-          "type": "string"
+          "type": "string",
+          "x-widget": "duration"
         },
         "within_pct": {
           "default": 20,
@@ -123,7 +127,8 @@
           ],
           "pattern": "^\\d+[smhd]$",
           "title": "Long Press",
-          "type": "string"
+          "type": "string",
+          "x-widget": "duration"
         },
         "shutdown_hold": {
           "default": "5s",
@@ -133,7 +138,8 @@
           ],
           "pattern": "^\\d+[smhd]$",
           "title": "Shutdown Hold",
-          "type": "string"
+          "type": "string",
+          "x-widget": "duration"
         },
         "coalesce": {
           "default": "2s",
@@ -143,7 +149,8 @@
           ],
           "pattern": "^\\d+[smhd]$",
           "title": "Coalesce",
-          "type": "string"
+          "type": "string",
+          "x-widget": "duration"
         },
         "legend": {
           "default": false,
@@ -200,7 +207,8 @@
           ],
           "pattern": "^\\d+[smhd]$",
           "title": "Min Refresh Interval",
-          "type": "string"
+          "type": "string",
+          "x-widget": "duration"
         },
         "border": {
           "default": "white",
@@ -236,7 +244,8 @@
           ],
           "pattern": "^\\d+[smhd]$",
           "title": "Rescan",
-          "type": "string"
+          "type": "string",
+          "x-widget": "duration"
         },
         "name": {
           "anyOf": [
@@ -548,7 +557,8 @@
         },
         "from": {
           "title": "From",
-          "type": "string"
+          "type": "string",
+          "x-ref": "locations"
         },
         "to": {
           "anyOf": [
@@ -562,7 +572,8 @@
               "type": "array"
             }
           ],
-          "title": "To"
+          "title": "To",
+          "x-ref": "locations"
         },
         "modes": {
           "default": [
@@ -604,7 +615,8 @@
                 "07:15"
               ],
               "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-              "type": "string"
+              "type": "string",
+              "x-widget": "time"
             },
             {
               "type": "null"
@@ -620,7 +632,8 @@
                 "07:15"
               ],
               "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-              "type": "string"
+              "type": "string",
+              "x-widget": "time"
             },
             {
               "type": "null"
@@ -639,7 +652,8 @@
               "+15m"
             ],
             "pattern": "^\\+\\d+[smhd]$",
-            "type": "string"
+            "type": "string",
+            "x-widget": "offset"
           },
           "title": "Forecast",
           "type": "array"
@@ -652,7 +666,8 @@
           ],
           "pattern": "^\\d+[smhd]$",
           "title": "Delay Threshold",
-          "type": "string"
+          "type": "string",
+          "x-widget": "duration"
         },
         "map": {
           "anyOf": [
@@ -697,7 +712,8 @@
           ],
           "pattern": "^\\d+[smhd]$",
           "title": "Cache For",
-          "type": "string"
+          "type": "string",
+          "x-widget": "duration"
         }
       },
       "required": [
@@ -849,7 +865,8 @@
             }
           ],
           "default": null,
-          "title": "Show"
+          "title": "Show",
+          "x-ref": "screens"
         },
         "clean": {
           "anyOf": [
@@ -895,7 +912,8 @@
             }
           ],
           "default": null,
-          "title": "Screen"
+          "title": "Screen",
+          "x-ref": "screens"
         },
         "screens": {
           "anyOf": [
@@ -910,7 +928,8 @@
             }
           ],
           "default": null,
-          "title": "Screens"
+          "title": "Screens",
+          "x-ref": "screens"
         },
         "rotate_every": {
           "anyOf": [
@@ -920,7 +939,8 @@
                 "1h"
               ],
               "pattern": "^\\d+[smhd]$",
-              "type": "string"
+              "type": "string",
+              "x-widget": "duration"
             },
             {
               "type": "null"
@@ -1035,7 +1055,8 @@
               "type": "array"
             }
           ],
-          "title": "Location"
+          "title": "Location",
+          "x-ref": "locations"
         },
         "blocks": {
           "additionalProperties": {
@@ -1218,7 +1239,8 @@
                 "07:15"
               ],
               "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-              "type": "string"
+              "type": "string",
+              "x-widget": "time"
             },
             {
               "items": {
@@ -1226,7 +1248,8 @@
                   "07:15"
                 ],
                 "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-                "type": "string"
+                "type": "string",
+                "x-widget": "time"
               },
               "type": "array"
             }
@@ -1276,7 +1299,8 @@
                 "07:15"
               ],
               "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-              "type": "string"
+              "type": "string",
+              "x-widget": "time"
             },
             {
               "type": "null"
@@ -1293,7 +1317,8 @@
                 "1h"
               ],
               "pattern": "^\\d+[smhd]$",
-              "type": "string"
+              "type": "string",
+              "x-widget": "duration"
             },
             {
               "type": "null"
@@ -1389,7 +1414,8 @@
     "off_days": {
       "default": [],
       "items": {
-        "type": "string"
+        "type": "string",
+        "x-widget": "off-day"
       },
       "title": "Off Days",
       "type": "array"
@@ -1506,7 +1532,8 @@
     },
     "default_screen": {
       "title": "Default Screen",
-      "type": "string"
+      "type": "string",
+      "x-ref": "screens"
     },
     "buttons": {
       "$ref": "#/$defs/ButtonsConfig",

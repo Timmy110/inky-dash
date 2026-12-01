@@ -58,6 +58,51 @@ input[type="text"] { font: inherit; padding: 7px 10px; border-radius: 7px; borde
 textarea { width: 100%; min-height: 60vh; font: 13px/1.4 var(--mono); padding: 10px; border-radius: 7px;
            border: 1px solid var(--line); background: var(--bg); color: var(--fg); tab-size: 2; }
 pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; overflow: auto; margin: 0; }
+/* settings form */
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: none; color: var(--muted); }
+.seg button[aria-current="true"] { background: var(--accent); color: var(--accent-fg); }
+#form-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 12px 0; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+#form-tabs button { background: none; border-color: transparent; color: var(--muted); }
+#form-tabs button[aria-current="true"] { color: var(--fg); border-color: var(--line); background: var(--bg); }
+.f-count { background: var(--danger); color: #fff; border-radius: 9px; font-size: 11px; padding: 0 6px; margin-left: 6px; }
+.f-row { display: grid; grid-template-columns: minmax(140px, 220px) 1fr; gap: 6px 14px; padding: 7px 0;
+         border-bottom: 1px dashed var(--line); align-items: start; }
+.f-row:last-child { border-bottom: 0; }
+.f-block { grid-template-columns: 1fr; }
+.f-label { font-weight: 600; font-size: 14px; padding-top: 6px; overflow-wrap: anywhere; }
+.f-block > .f-label { padding-top: 0; }
+.f-req { color: var(--danger); }
+.f-badge { font-weight: normal; font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px;
+           padding: 0 4px; margin-left: 6px; }
+.f-reset { padding: 0 6px; margin-left: 6px; font-size: 13px; line-height: 1.4; }
+.f-help { color: var(--muted); font-size: 12px; margin-top: 3px; }
+.f-error { color: var(--danger); font-size: 13px; white-space: pre-wrap; }
+.f-error:empty { display: none; }
+.f-widget input[type="text"], .f-widget input[type="number"], .f-widget input[type="time"],
+.f-widget input[type="date"], .f-widget input[type="datetime-local"], .f-name {
+  font: inherit; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--fg);
+  max-width: 100%; }
+.f-widget input[type="text"] { width: min(100%, 340px); }
+.f-short, .f-widget input[type="number"] { width: 90px; }
+.f-inline { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.f-object { display: flex; flex-direction: column; }
+.f-block > .f-widget > .f-object, .f-block > .f-widget > div > .f-object { border-left: 3px solid var(--line); padding-left: 12px; }
+.f-checks { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.f-chip { border: 1px solid var(--line); border-radius: 14px; padding: 3px 10px; font-size: 13px; cursor: pointer; }
+.f-chip:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
+.f-chip input { margin: 0; }
+.f-card { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; background: var(--card); }
+.f-card > summary { padding: 8px 12px; cursor: pointer; font-weight: 600; }
+.f-card-body { padding: 0 12px 10px; }
+.f-controls { margin: 4px 0 8px; }
+.f-small { padding: 2px 8px; font-size: 13px; }
+.f-union { display: flex; flex-direction: column; gap: 6px; }
+.f-kind { align-self: flex-start; }
+.f-item { margin: 4px 0; }
+.f-add { margin-top: 8px; }
+.note { background: var(--warn-bg); border-radius: 7px; padding: 8px 12px; font-size: 13px; margin: 8px 0; }
+@media (max-width: 600px) { .f-row { grid-template-columns: 1fr; } .f-label { padding-top: 0; } }
 #login { position: fixed; inset: 0; background: var(--bg); display: none; align-items: center; justify-content: center; z-index: 5; }
 #login.on { display: flex; }
 #login form { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 24px; width: min(360px, 90vw); }
@@ -135,9 +180,23 @@ pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; o
 
   <section id="settings">
     <div class="card">
-      <h2>config.json</h2>
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">config.json</h2>
+        <div class="seg" id="mode" role="group" aria-label="Editor">
+          <button type="button" data-mode="form" aria-current="true">Form</button>
+          <button type="button" data-mode="text" aria-current="false">Text</button>
+        </div>
+      </div>
       <p class="muted" id="config-path"></p>
-      <textarea id="config" spellcheck="false" autocomplete="off" aria-label="config.json"></textarea>
+      <div id="form-view">
+        <div class="note" id="comments-note" hidden>This file has comments. Saving from the form writes plain JSON
+          without them; use the Text view to keep them.</div>
+        <div id="form-tabs" role="tablist"></div>
+        <div id="form"><p class="muted">Loading…</p></div>
+      </div>
+      <div id="text-view" hidden>
+        <textarea id="config" spellcheck="false" autocomplete="off" aria-label="config.json"></textarea>
+      </div>
       <div class="errors" id="config-errors"></div>
       <div class="row" style="margin-top:8px">
         <button id="check">Check</button>
@@ -145,8 +204,10 @@ pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; o
         <button id="reload">Reload from Pi</button>
         <span class="muted" id="config-state"></span>
       </div>
-      <p class="muted">API keys stay in <code>.env</code>, which this page can't read. Refer to them as
-        <code>"${NAME}"</code>. Saving keeps a backup next to the file and the service reloads it within a few seconds.</p>
+      <p class="muted">Form and Text edit the same draft: switch any time before saving. Options marked
+        <em>default</em> aren't in the file; ↺ takes a changed option out again. API keys stay in <code>.env</code>,
+        which this page can't read: refer to them as <code>"${NAME}"</code>. Saving keeps a backup next to the file
+        and the service reloads it within a few seconds.</p>
     </div>
   </section>
 
@@ -172,7 +233,7 @@ pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; o
 <script>
 const $ = (s) => document.querySelector(s);
 const H = { "X-Requested-With": "inky-dash" };
-let status = null, configMtime = null, configDirty = false;
+let status = null;
 
 function toast(msg) {
   const t = $("#toast"); t.textContent = msg; t.classList.add("on");
@@ -203,11 +264,11 @@ $("#login form").addEventListener("submit", async (e) => {
 
 // ---------------------------------------------------------------- tabs
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
-  if (b.dataset.tab !== "settings" && configDirty && $("#settings").classList.contains("on")
+  if (b.dataset.tab !== "settings" && window.settings?.dirty() && $("#settings").classList.contains("on")
       && !confirm("Leave the editor? Unsaved changes stay here until you reload.")) return;
   document.querySelectorAll("nav button").forEach((x) => x.setAttribute("aria-current", x === b));
   document.querySelectorAll("section").forEach((s) => s.classList.toggle("on", s.id === b.dataset.tab));
-  ({ photos: loadPhotos, settings: () => configMtime === null && loadConfig(), log: loadLog })[b.dataset.tab]?.();
+  ({ photos: loadPhotos, settings: () => window.settings.open(), log: loadLog })[b.dataset.tab]?.();
 }));
 
 // ---------------------------------------------------------------- status and control
@@ -367,41 +428,6 @@ const drop = $("#drop");
 ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
 drop.addEventListener("drop", (e) => upload(e.dataTransfer.files));
 
-// ---------------------------------------------------------------- config
-const editor = $("#config");
-async function loadConfig() {
-  const c = await api("GET", "/api/config");
-  editor.value = c.text; configMtime = c.mtime; configDirty = false;
-  $("#config-path").textContent = c.path; $("#config-errors").textContent = ""; $("#config-state").textContent = "";
-}
-editor.addEventListener("input", () => { configDirty = true; $("#config-state").textContent = "unsaved"; });
-editor.addEventListener("keydown", (e) => {        // Tab indents instead of leaving the editor
-  if (e.key !== "Tab" || e.shiftKey) return;
-  e.preventDefault(); document.execCommand("insertText", false, "  ");
-});
-$("#check").addEventListener("click", async () => {
-  try {
-    const r = await api("POST", "/api/config/check", { text: editor.value });
-    $("#config-errors").textContent = r.errors.join("\n");
-    toast(r.ok ? "Config is valid" : "Config has errors");
-  } catch (e) { toast(e.message); }
-});
-$("#save").addEventListener("click", async () => {
-  try {
-    const r = await api("PUT", "/api/config", { text: editor.value, mtime: configMtime });
-    $("#config-errors").textContent = (r.errors || []).join("\n");
-    if (!r.ok) { toast("Not saved: fix the errors"); return; }
-    configMtime = r.mtime; configDirty = false;
-    $("#config-state").textContent = r.unchanged ? "no changes" : `saved · backup ${r.backup}`;
-    toast(r.unchanged ? "Nothing changed" : "Saved: reloading on the Pi");
-    setTimeout(loadStatus, 3000);
-  } catch (e) { $("#config-errors").textContent = e.message; toast("Not saved"); }
-});
-$("#reload").addEventListener("click", () => {
-  if (!configDirty || confirm("Discard your unsaved changes?")) loadConfig();
-});
-window.addEventListener("beforeunload", (e) => { if (configDirty) e.preventDefault(); });
-
 // ---------------------------------------------------------------- log
 async function loadLog() {
   const { lines } = await api("GET", "/api/log");
@@ -416,5 +442,6 @@ async function init() {
 }
 init();
 </script>
+<script src="settings.js"></script>
 </body>
 </html>

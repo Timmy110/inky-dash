@@ -61,19 +61,20 @@ Duration = Annotated[
     timedelta,
     BeforeValidator(parse_duration),
     PlainSerializer(format_duration, return_type=str),
-    WithJsonSchema({"type": "string", "pattern": r"^\d+[smhd]$", "examples": ["10m", "1h"]}),
+    WithJsonSchema({"type": "string", "pattern": r"^\d+[smhd]$", "examples": ["10m", "1h"], "x-widget": "duration"}),
 ]
 
 Offset = Annotated[
     timedelta,
     BeforeValidator(parse_offset),
     PlainSerializer(lambda td: "+" + format_duration(td), return_type=str),
-    WithJsonSchema({"type": "string", "pattern": r"^\+\d+[smhd]$", "examples": ["+15m"]}),
+    WithJsonSchema({"type": "string", "pattern": r"^\+\d+[smhd]$", "examples": ["+15m"], "x-widget": "offset"}),
 ]
 
 HHMM = Annotated[
     time,
     BeforeValidator(parse_hhmm),
     PlainSerializer(lambda t: t.strftime("%H:%M"), return_type=str),
-    WithJsonSchema({"type": "string", "pattern": r"^([01]\d|2[0-3]):[0-5]\d$", "examples": ["07:15"]}),
+    WithJsonSchema({"type": "string", "pattern": r"^([01]\d|2[0-3]):[0-5]\d$", "examples": ["07:15"],
+                    "x-widget": "time"}),
 ]

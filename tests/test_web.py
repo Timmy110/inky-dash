@@ -309,6 +309,53 @@ def test_show_now_prefers_the_most_specific_screen(folders_app, photos):
     assert folders_app.override.screen == "photos"
 
 
+# ---------------------------------------------------------------- settings form
+def test_schema_has_form_hints():
+    from inkydash.config import json_schema
+
+    s = json_schema()
+    d = s["$defs"]
+    assert s["properties"]["default_screen"]["x-ref"] == "screens"
+    assert d["Rule"]["properties"]["screen"]["x-ref"] == "screens"
+    assert d["Rule"]["properties"]["screens"]["x-ref"] == "screens"
+    assert d["QuietOptions"]["properties"]["show"]["x-ref"] == "screens"
+    assert d["NavigationOptions"]["properties"]["from"]["x-ref"] == "locations"
+    assert d["NavigationOptions"]["properties"]["to"]["x-ref"] == "locations"
+    assert d["WeatherOptions"]["properties"]["location"]["x-ref"] == "locations"
+    assert s["properties"]["off_days"]["items"]["x-widget"] == "off-day"
+    assert d["DisplayConfig"]["properties"]["min_refresh_interval"]["x-widget"] == "duration"
+    assert d["When"]["properties"]["until"]["anyOf"][0]["x-widget"] == "time"
+    assert d["NavigationOptions"]["properties"]["forecast"]["items"]["x-widget"] == "offset"
+
+
+def test_schema_endpoint(app):
+    assert Client(app.web.port, token=None).json("GET", "/api/schema")[0] == 401
+    status, r = Client(app.web.port).json("GET", "/api/schema")
+    assert status == 200
+    assert "Config" not in r["schema"]["$defs"] and "screens" in r["schema"]["properties"]
+    assert "Europe/Brussels" in r["timezones"]
+    assert {"en", "fr", "nl"} <= set(r["languages"])
+
+
+def test_parse_endpoint(app):
+    c = Client(app.web.port)
+    assert c.json("POST", "/api/config/parse", {"text": '{"a": 1, "b": [1, 2,],}'})[1] == {
+        "data": {"a": 1, "b": [1, 2]}, "comments": False}
+    r = c.json("POST", "/api/config/parse", {"text": '{\n  // note\n  "a": "x//y" /* c */\n}'})[1]
+    assert r == {"data": {"a": "x//y"}, "comments": True}
+    assert "errors" in c.json("POST", "/api/config/parse", {"text": '{"a": '})[1]
+    assert "errors" in c.json("POST", "/api/config/parse", {"text": "[1, 2]"})[1]
+
+
+def test_settings_script_is_served(app):
+    anon = Client(app.web.port, token=None)
+    status, body, headers = anon.call("GET", "/settings.js")
+    assert status == 200 and headers["Content-Type"].startswith("text/javascript")
+    assert b"window.settings" in body
+    assert anon.call("GET", "/web/__init__.py")[0] == 404
+    assert anon.call("GET", "/__init__.py")[0] == 404
+
+
 def test_config_mtime_survives_javascript_numbers(app):
     """Nanosecond mtimes don't fit in a JS number (2**53); a rounded one must not block saving."""
     c = Client(app.web.port)

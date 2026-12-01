@@ -114,7 +114,7 @@ Always run `inky-dash schedule --days 7` and check the output against what the u
 
 ## Web page
 
-`"web": {"enabled": true, "token": "${INKYDASH_WEB_TOKEN}"}` turns on the page at `http://<pi>:8080/` (photos, panel actions, config editor, log). Put the token (at least 8 characters) in `.env`, never in `config.json`. Optional: `port`, `host`, `photos` (the page's photo folder, relative to the config; default is the folder that holds all gallery folders, so `photos/nature` + `photos/family` → `photos`), `max_upload_mb`. See DESIGN.md §6.7.
+`"web": {"enabled": true, "token": "${INKYDASH_WEB_TOKEN}"}` turns on the page at `http://<pi>:8080/` (photos, panel actions, config editor, log). Put the token (at least 8 characters) in `.env`, never in `config.json`. Optional: `port`, `host`, `photos` (the page's photo folder, relative to the config; default is the folder that holds all gallery folders, so `photos/nature` + `photos/family` → `photos`), `max_upload_mb`. See DESIGN.md §6.7. Its Settings form writes plain JSON (comments are dropped when saving from the form, not from the text view) and only the options that were changed.
 
 ## Panel-friendly choices
 

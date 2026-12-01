@@ -47,8 +47,8 @@ class NavigationOptions(ScreenOptions):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
     type: Literal["navigation"] = "navigation"
-    from_: str = Field(alias="from")
-    to: str | list[str]
+    from_: str = Field(alias="from", json_schema_extra={"x-ref": "locations"})
+    to: str | list[str] = Field(json_schema_extra={"x-ref": "locations"})
     modes: list[Mode] = ["car"]
     alternatives: AlternativesOpts | Literal[False] = AlternativesOpts()
     arrive_by: HHMM | None = None
