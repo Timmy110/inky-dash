@@ -22,7 +22,7 @@ header h1 { font-size: 17px; margin: 0; }
 nav { display: flex; gap: 4px; }
 nav button { background: none; color: var(--muted); border-color: transparent; }
 nav button[aria-current="true"] { color: var(--fg); border-color: var(--line); background: var(--bg); }
-main { max-width: 1000px; margin: 0 auto; padding: 16px; }
+main { max-width: 1280px; margin: 0 auto; padding: 16px; }
 section { display: none; } section.on { display: block; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
 h2 { font-size: 15px; margin: 0 0 12px; }
@@ -103,6 +103,10 @@ pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; o
 .f-add { margin-top: 8px; }
 .note { background: var(--warn-bg); border-radius: 7px; padding: 8px 12px; font-size: 13px; margin: 8px 0; }
 @media (max-width: 600px) { .f-row { grid-template-columns: 1fr; } .f-label { padding-top: 0; } }
+/* control tab: panel and controls on the left, schedule on the right */
+.control-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); gap: 16px; align-items: start; }
+.control-grid > div { min-width: 0; }
+@media (max-width: 900px) { .control-grid { grid-template-columns: 1fr; } }
 /* schedule overview */
 .sched-day { margin-top: 14px; }
 .sched-day h3 { font-size: 14px; margin: 0 0 6px; display: flex; gap: 6px; align-items: baseline; }
@@ -140,13 +144,15 @@ pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; o
 
 <main>
   <section id="control" class="on">
+   <div class="control-grid">
+   <div>
     <div class="card">
-      <h2>On the panel</h2>
+      <h2>Panel</h2>
       <img id="screen-img" alt="What the panel shows" hidden>
       <p class="muted" id="screen-caption">Nothing shown since this version was installed.</p>
     </div>
     <div class="card">
-      <h2>Panel</h2>
+      <h2>Controls</h2>
       <div class="row">
         <button data-action="refresh">Refresh</button>
         <button data-action="resume_schedule">Back to schedule</button>
@@ -163,6 +169,8 @@ pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; o
       <p class="muted">Changes reach the panel after a few seconds. A full refresh takes about 30 s.</p>
       <div class="errors" id="app-errors"></div>
     </div>
+   </div>
+   <div>
     <div class="card">
       <div class="row" style="justify-content:space-between">
         <h2 style="margin:0">Schedule</h2>
@@ -175,6 +183,8 @@ pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; o
       <div class="note" id="sched-note" hidden></div>
       <div id="sched"><p class="muted">Loading…</p></div>
     </div>
+   </div>
+   </div>
   </section>
 
   <section id="photos">
