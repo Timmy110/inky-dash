@@ -31,6 +31,7 @@
     ["general", "General", ["timezone", "display", "locale", "holidays", "off_days", "default_screen",
                             "remove_expired_rules", "web"]],
     ["locations", "Locations", ["locations"]],
+    ["albums", "Albums", ["albums"]],
     ["screens", "Screens", ["screens"]],
     ["schedule", "Schedule", ["schedule"]],
     ["buttons", "Buttons", ["buttons"]],
@@ -396,7 +397,9 @@
       const n = name.value.trim();
       if (!n) { name.focus(); return; }
       if (value && n in value) { toast(`"${n}" already exists`); return; }
-      const fresh = addType ? { type: addType.value } : emptyFor(itemNode);
+      const fresh = addType ? { type: addType.value }
+        : path.length === 1 && path[0] === "albums" ? { path: `photos/${n}` } : emptyFor(itemNode);
+      if (fresh.type === "gallery") fresh.albums = Object.keys(draft.albums || {}).slice(0, 1);
       set([...path, n], fresh); openState.set(pathStr([...path, n]), true); render();
     };
     let addType = null;
@@ -491,6 +494,7 @@
     if (openState.has(os)) openState.set(pathStr([...path, to]), openState.get(os));
     if (path.length === 1 && path[0] === "screens") renameRefs("screens", from, to);
     if (path.length === 1 && path[0] === "locations") renameRefs("locations", from, to);
+    if (path.length === 1 && path[0] === "albums") renameRefs("albums", from, to);
     changed();
   }
 
@@ -515,6 +519,8 @@
           for (const [k, v] of Object.entries(m)) if (v === `goto:${from}`) m[k] = `goto:${to}`;
         }
       }
+    } else if (kind === "albums") {
+      for (const s of Object.values(screens)) if (s && Array.isArray(s.albums)) s.albums = swap(s.albums);
     } else {
       for (const s of Object.values(screens)) {
         if (!s) continue;

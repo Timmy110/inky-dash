@@ -151,6 +151,8 @@ def cmd_validate(args) -> int:
 
     config, path = _load(args)
     print(f"✓ {path} is valid: {len(config.screens)} screens, {len(config.schedule)} rules")
+    for name in config.unused_albums():
+        print(f"⚠ album {name!r} isn't used by any gallery screen")
     out = Path(args.schema_out) if args.schema_out else Path(__file__).resolve().parents[1] / "schema" / \
         "config.schema.json"
     try:

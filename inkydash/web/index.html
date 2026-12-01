@@ -318,6 +318,7 @@ function fmtSize(n) { return n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.round
 const NEW = "\u0000new";
 let folders = [];
 const folderLabel = (f) => f === "" ? "(top folder)" : f;
+const withAlbums = (f) => folderLabel(f.path) + (f.albums.length ? ` · album ${f.albums.join(", ")}` : "");
 const remember = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 const recall = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 
@@ -328,7 +329,7 @@ function fillSelect(sel, options, wanted) {
 
 function fillFolderSelects() {
   const up = $("#upload-folder");
-  fillSelect(up, [...folders.map((f) => [f.path, folderLabel(f.path)]), [NEW, "New folder…"]],
+  fillSelect(up, [...folders.map((f) => [f.path, withAlbums(f)]), [NEW, "New folder…"]],
              up.value || recall("upload-folder") || "");
   $("#new-folder").hidden = up.value !== NEW;
   const total = folders.reduce((n, f) => n + f.count, 0);
@@ -345,13 +346,17 @@ $("#filter").addEventListener("change", (e) => { remember("filter", e.target.val
 function groupHeading(f) {
   const h = document.createElement("h3");
   h.append(folderLabel(f.path));
+  for (const a of f.albums) {
+    const t = document.createElement("span"); t.className = "tag"; t.textContent = `album ${a}`; h.append(t);
+  }
   const where = document.createElement("span");
   if (f.screens.length) {
     where.className = "muted";
     where.textContent = `on ${f.screens.join(", ")}`;
   } else {
     where.className = "warn";
-    where.textContent = "not on any gallery screen: add it to one in Settings";
+    where.textContent = f.albums.length ? "album not used by any gallery screen: add it to one in Settings → Screens"
+                                        : "not on any gallery screen: make it an album in Settings → Albums";
   }
   h.append(where);
   return h;

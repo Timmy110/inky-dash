@@ -280,7 +280,7 @@ def test_photo_root_holds_every_gallery_folder(folders_app, photos):
 def test_folders_list_counts_and_screens(folders_app):
     fs = {f["path"]: f for f in Client(folders_app.web.port).json("GET", "/api/folders")[1]["folders"]}
     assert set(fs) == {"", "family", "nature"}
-    assert fs[""] == {"path": "", "count": 5, "screens": []}          # not on any screen: the page warns
+    assert fs[""] == {"path": "", "count": 5, "screens": [], "albums": []}   # not on any screen: the page warns
     assert fs["family"]["screens"] == ["photos", "family"] and fs["family"]["count"] == 1
     assert fs["nature"]["screens"] == ["photos"]
     photos = Client(folders_app.web.port).json("GET", "/api/photos")[1]["photos"]
@@ -363,3 +363,29 @@ def test_config_mtime_survives_javascript_numbers(app):
     assert isinstance(current["mtime"], str)
     status, r = c.json("PUT", "/api/config", {"text": current["text"] + "\n", "mtime": current["mtime"]})
     assert status == 200 and r["ok"] and isinstance(r["mtime"], str)
+
+
+def test_folders_report_their_albums(tmp_path, photos, monkeypatch):
+    for sub in ("family", "nature"):
+        (photos / sub).mkdir()
+    data = config_dict(photos)
+    data["buttons"] = {"enabled": False}
+    data["albums"] = {"fam": {"path": str(photos / "family")}, "wild": {"path": str(photos / "nature")}}
+    data["screens"]["photos"] = {"type": "gallery", "albums": ["fam", "wild"]}
+    data["web"] = {"enabled": True, "host": "127.0.0.1", "port": 0, "token": TOKEN}
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps(data), encoding="utf-8")
+    a = App(str(cfg), driver="file", out_dir=str(tmp_path / "out"))
+    a.running = True
+    a._sync_web()
+    try:
+        fs = {f["path"]: f for f in Client(a.web.port).json("GET", "/api/folders")[1]["folders"]}
+        assert fs["family"]["albums"] == ["fam"] and fs["family"]["screens"] == ["photos"]
+        assert fs["nature"]["albums"] == ["wild"] and fs[""]["albums"] == []
+        (photos / "family" / "a.jpg").write_bytes(jpeg())
+        Client(a.web.port).json("POST", "/api/show", {"f": "family/a.jpg"})
+        drain(a)
+        assert a.store.screen("photos")["current"] == "folder:fam:a.jpg"
+    finally:
+        a.web.stop()
+        a.executor.shutdown(wait=True)

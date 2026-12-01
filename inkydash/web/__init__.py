@@ -173,6 +173,7 @@ class WebServer:
         if root is None or not root.is_dir():
             return []
         galleries = self.gallery_folders()
+        albums = [(n, Path(a.path).expanduser().resolve()) for n, a in self.app.config.albums.items()]
         dirs = [root, *sorted(d for d in root.rglob("*") if d.is_dir() and not _skipped(d.relative_to(root)))]
         out = []
         for d in dirs:
@@ -181,7 +182,8 @@ class WebServer:
                         and not f.name.startswith("."))
             screens = list(dict.fromkeys(n for n, g in galleries if r.is_relative_to(g)))
             rel = d.relative_to(root).as_posix()
-            out.append({"path": "" if rel == "." else rel, "count": count, "screens": screens})
+            out.append({"path": "" if rel == "." else rel, "count": count, "screens": screens,
+                        "albums": [n for n, a in albums if a == r]})
         return out
 
     def photo_file(self, rel: str) -> Path:

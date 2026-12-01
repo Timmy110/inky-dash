@@ -27,6 +27,12 @@
       "label": "Office"
     }
   },
+  "albums": {
+    "photos": {
+      "path": "photos",
+      "rescan": "1h"
+    }
+  },
   "providers": {
     "routing": {
       "car": [
@@ -130,11 +136,9 @@
     },
     "photos": {
       "type": "gallery",
-      "source": {
-        "kind": "folder",
-        "path": "photos",
-        "rescan": "1h"
-      },
+      "albums": [
+        "photos"
+      ],
       "order": "shuffle",
       "fit": "auto",
       "saturation": 0.6,

@@ -158,6 +158,8 @@ class App:
 
     def _apply_config(self, config: Config) -> None:
         self.config = config
+        for name in config.unused_albums():
+            log.warning("album %r isn't used by any gallery screen", name)
         if hasattr(self, "providers"):
             self.providers.close()
         self.providers = Providers(config, self.store.root)

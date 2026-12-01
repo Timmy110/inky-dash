@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Literal
 
 from PIL import Image
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 from inkydash import imaging
 from inkydash.models import Strict
@@ -38,10 +38,22 @@ class FolderSpec(Strict):
 SourceSpec = str | FolderSpec
 
 
+class AlbumSpec(Strict):
+    """A named photo folder (top-level `albums`), used by gallery screens through `albums`.
+    The album name is the source's identity: favourites and history survive moving its folder."""
+
+    kind: Literal["folder"] = "folder"
+    path: str = Field(description="folder with the photos, relative to the config file; subfolders included")
+    rescan: Duration = Field(default="1h", validate_default=True)
+
+
 class GalleryOptions(ScreenOptions):
     type: Literal["gallery"] = "gallery"
-    source: SourceSpec | None = None
-    sources: list[SourceSpec] | None = None
+    albums: list[str] | None = Field(None, json_schema_extra={"x-ref": "albums"},
+                                     description="names from the top-level 'albums'")
+    source: SourceSpec | None = Field(None, description="shorthand: a folder path, without an album")
+    sources: list[SourceSpec] | None = Field(None, description="shorthand: several folder paths")
+    _album_defs: dict[str, AlbumSpec] = PrivateAttr(default_factory=dict)
     order: Literal["shuffle", "sequential", "random", "on_this_day", "favourites"] = "shuffle"
     fit: Literal["auto", "cover", "contain"] = "auto"
     saturation: float = Field(0.6, ge=0, le=1)
@@ -50,8 +62,16 @@ class GalleryOptions(ScreenOptions):
     background: Literal["white", "black"] = "white"
 
     def specs(self) -> list[FolderSpec]:
+        """Albums first (named after the album), then the shorthand folders."""
+        out = [FolderSpec(path=a.path, rescan=a.rescan, name=n)
+               for n in self.albums or [] if (a := self._album_defs.get(n)) is not None]
         raw = (self.sources or []) + ([self.source] if self.source is not None else [])
-        return [FolderSpec(path=s) if isinstance(s, str) else s for s in raw]
+        return out + [FolderSpec(path=s) if isinstance(s, str) else s for s in raw]
+
+    def bind_albums(self, albums: dict[str, AlbumSpec]) -> None:
+        """Called by the config validator: the album definitions this screen's names refer to.
+        Kept by reference, so resolving album paths later reaches the screen too."""
+        self._album_defs = albums
 
     def resolve_paths(self, base: Path) -> None:
         """Make relative folder paths relative to `base` (the config file's folder), not the cwd."""
@@ -294,8 +314,12 @@ class Gallery:
 
     @staticmethod
     def check_config(opts: GalleryOptions, config) -> str | None:
+        missing = [n for n in opts.albums or [] if n not in config.albums]
+        if missing:
+            return f"albums: unknown {', '.join(map(repr, missing))} (define it under the top-level 'albums')"
+        opts.bind_albums(config.albums)
         if not opts.specs():
-            return "needs 'source' or 'sources'"
+            return "needs 'albums' (or the 'source' / 'sources' shorthand)"
         return None
 
     def current_ref(self, ctx: RenderContext, opts: GalleryOptions) -> tuple[Any, ImageRef] | None:

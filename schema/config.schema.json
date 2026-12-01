@@ -1,5 +1,38 @@
 {
   "$defs": {
+    "AlbumSpec": {
+      "additionalProperties": false,
+      "description": "A named photo folder (top-level `albums`), used by gallery screens through `albums`.\nThe album name is the source's identity: favourites and history survive moving its folder.",
+      "properties": {
+        "kind": {
+          "const": "folder",
+          "default": "folder",
+          "title": "Kind",
+          "type": "string"
+        },
+        "path": {
+          "description": "folder with the photos, relative to the config file; subfolders included",
+          "title": "Path",
+          "type": "string"
+        },
+        "rescan": {
+          "default": "1h",
+          "examples": [
+            "10m",
+            "1h"
+          ],
+          "pattern": "^\\d+[smhd]$",
+          "title": "Rescan",
+          "type": "string",
+          "x-widget": "duration"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "AlbumSpec",
+      "type": "object"
+    },
     "AlertOpts": {
       "additionalProperties": false,
       "properties": {
@@ -275,6 +308,23 @@
           "title": "Type",
           "type": "string"
         },
+        "albums": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "names from the top-level 'albums'",
+          "title": "Albums",
+          "x-ref": "albums"
+        },
         "source": {
           "anyOf": [
             {
@@ -288,6 +338,7 @@
             }
           ],
           "default": null,
+          "description": "shorthand: a folder path, without an album",
           "title": "Source"
         },
         "sources": {
@@ -310,6 +361,7 @@
             }
           ],
           "default": null,
+          "description": "shorthand: several folder paths",
           "title": "Sources"
         },
         "order": {
@@ -1426,6 +1478,15 @@
       },
       "default": {},
       "title": "Locations",
+      "type": "object"
+    },
+    "albums": {
+      "additionalProperties": {
+        "$ref": "#/$defs/AlbumSpec"
+      },
+      "default": {},
+      "description": "named photo folders for gallery screens ('albums': [names])",
+      "title": "Albums",
       "type": "object"
     },
     "providers": {

@@ -12,6 +12,7 @@ from pydantic import ConfigDict, Field, ValidationError, field_validator, model_
 
 from inkydash import jsonc
 from inkydash.models import DayKind, Mode, Strict, Weekday, When  # noqa: F401  (re-exported)
+from inkydash.screens.gallery import AlbumSpec
 from inkydash.util import Duration
 
 WEEKDAYS: tuple[str, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -202,6 +203,8 @@ class Config(Strict):
     holidays: HolidaysConfig = HolidaysConfig()
     off_days: list[str] = Field([], json_schema_extra={"items": {"type": "string", "x-widget": "off-day"}})
     locations: dict[str, Location] = {}
+    albums: dict[str, AlbumSpec] = Field(
+        {}, description="named photo folders for gallery screens ('albums': [names])")
     providers: ProvidersConfig = ProvidersConfig()
     screens: dict[str, ScreenOpts]  # type: ignore[valid-type]
     schedule: list[Rule] = []
@@ -268,6 +271,10 @@ class Config(Strict):
         return self
 
     # convenience
+    def unused_albums(self) -> list[str]:
+        used = {n for s in self.screens.values() for n in (getattr(s, "albums", None) or [])}
+        return [n for n in self.albums if n not in used]
+
     def screen_type(self, screen: str) -> str:
         return self.screens[screen].type
 
@@ -390,6 +397,9 @@ def load_config(path: str | os.PathLike[str] | None = None) -> tuple[Config, Pat
         resolve = getattr(opts, "resolve_paths", None)
         if resolve:
             resolve(base)
+    for album in config.albums.values():           # gallery screens hold these same objects
+        if not Path(album.path).expanduser().is_absolute():
+            album.path = str(base / album.path)
     if config.web.photos and not Path(config.web.photos).expanduser().is_absolute():
         config.web.photos = str(base / config.web.photos)
     return config, p

@@ -8,6 +8,7 @@
 | Repo | https://github.com/Timmy110/inky-dash |
 
 ### Changelog
+- **v0.7**: photo folders are defined once as named **`albums`** (top level, like `locations`) and gallery screens list them (`"albums": ["family"]`). The album name is the source's identity, so favourites and history survive moving its folder. `source`/`sources` stay as a shorthand for a folder without an album.
 - **v0.6**: optional **web page** (§6.7) to upload photos as they are, show one now, edit `config.json` and send button actions from a phone or PC. Off by default, behind a token. SCP and `inky-dash prepare` stay the route for the best crops.
 - **v0.5** (review against the `inky` driver source): dashboards render in **palette mode (`P`)** and screens return a **`Frame`**, because RGB drawing dithers at every saturation (§7.3). The refresh check uses a **content hash** that ignores the "updated" footer. **Precedence changed: traffic alert > manual override > schedule.** Gallery picks are tied to a persisted **slot**, so restarts don't change the photo. `until` may cross midnight, and `only_on` is the counterpart of `skip_on`. Clean cycle duration corrected and made configurable. Button action `quiet_toggle` renamed **`pause_toggle`**; shutdown draws a "safe to unplug" screen. **One image pipeline** shared by the PC and the Pi. New tile style **`stadia-toner`** (pure black/white) is the `auto` default. Hardware **test card** added to M0. Clock-sync fallback, watchdog, rollback that reinstalls dependencies, per-user paths.
 - **v0.4** (design review): rules can **rotate** between screens. New **`quiet`** screen type (clean, then one image, no refreshes) replaces `night_clean`. **Holidays/off days** with `skip_on`. Navigation **traffic alert takeover**. Weather adds rain nowcast, air quality and pollen, UV and official warnings, using **priority flex slots**. Photos are **prepared on the PC** (`inky-dash prepare`) and uploaded over SSH/SCP. **Install and update** via git clone + `inky-dash update` with rollback.
@@ -131,6 +132,11 @@ These apply to every screen. People don't remount the display or switch language
     "work": { "address": "Korenmarkt, Gent", "label": "Office" }   // geocoded once, cached
   },
 
+  "albums": {
+    "family": { "path": "photos/family" },
+    "nature": { "path": "photos/nature", "rescan": "6h" }
+  },
+
   "screens": {
     "weather": { "type": "weather", "location": "home" },
     "to-work": { "type": "navigation", "from": "home", "to": "work",
@@ -138,8 +144,7 @@ These apply to every screen. People don't remount the display or switch language
                  "alert": { "watch": { "every": "week", "days": ["mon","tue","wed","thu","fri"],
                                        "at": "06:30", "until": "08:45", "skip_on": ["holiday","off"] },
                             "poll": "15m", "delay_over": "10m" } },
-    "photos":  { "type": "gallery",
-                 "source": { "kind": "folder", "path": "photos" },
+    "photos":  { "type": "gallery", "albums": ["family", "nature"],
                  "order": "shuffle", "fit": "auto", "saturation": 0.6 },
     "night":   { "type": "quiet", "show": "photos", "clean": "before" }
   },
@@ -318,11 +323,13 @@ class GallerySource(Protocol):
     def caption(self, ref: ImageRef) -> str | None: ...    # optional (sidecar, album title…)
 ```
 
-- Sources are registered by `kind` in the same way as screen types. `"source": "/path"` is shorthand for `{"kind": "folder", "path": "/path"}`.
+- **Albums.** A source is defined once, by name, in the top-level `albums` (`"family": {"path": "photos/family"}`), and gallery screens list the albums they show (`"albums": ["family", "nature"]`), the way screens refer to `locations`. One album can be on several screens. The album name is the source's id (`folder:family`), so favourites, hidden photos and history are kept when the folder moves; renaming the album starts them over. `validate` and the service log warn about an album no screen uses.
+- **Shorthand:** `"source": "photos"` (or `"sources": [...]`, or `{"kind": "folder", "path": …, "name": …}`) defines a folder on the screen itself, without an album. Its id comes from the folder's name (or `name`). The web page and the form use albums.
+- Sources are registered by `kind` in the same way as screen types.
 - **v1:** `folder` source. It scans recursively for `.jpg/.jpeg/.png/.webp/.heic*`. The index is cached in `state/` and refreshed at most every `rescan` (default `1h`), so the SD card isn't walked on every render.
   <br>\*HEIC needs `pillow-heif`, which is optional.
 - **Later (no screen changes needed):** `immich` (API key and album ID), `webdav`/`nextcloud`, `smb`, and `url_list` (an RSS/JSON feed of image URLs). Remote sources download through `fetch()` into a **bounded download cache** (for example 200 MB, least-recently-used entries removed first).
-- Multiple sources per screen are allowed (`"sources": [...]`). Items are merged and keyed by `source_id:item_id`.
+- Several albums (or sources) per screen are allowed. Items are merged and keyed by `source_id:item_id`.
 
 #### Selection (independent of the source)
 - `order`:

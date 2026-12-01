@@ -115,3 +115,65 @@ def test_relative_gallery_path_is_relative_to_config_file(tmp_path, monkeypatch)
     more = [s.path for s in config.screens["more"].specs()]
     assert more[0] == str(base / "extra")
     assert more[1].replace("\\", "/").endswith("/abs/pics")
+
+
+# ---------------------------------------------------------------- albums
+def albums_config(**albums) -> dict:
+    d = config_dict("photos")
+    d["albums"] = albums or {"family": {"path": "photos/family"}, "nature": {"path": "photos/nature", "rescan": "6h"}}
+    d["screens"]["photos"] = {"type": "gallery", "albums": ["family", "nature"]}
+    d["screens"]["kids"] = {"type": "gallery", "albums": ["family"], "source": "photos/extra"}
+    return d
+
+
+def test_albums_resolve_relative_to_the_config_file(tmp_path, monkeypatch):
+    (tmp_path / "config.json").write_text(json.dumps(albums_config()), encoding="utf-8")
+    monkeypatch.chdir(ROOT)
+    config, _ = load_config(tmp_path / "config.json")
+    base = tmp_path.resolve()
+    specs = config.screens["photos"].specs()
+    assert [(s.name, s.path, s.rescan.total_seconds()) for s in specs] == [
+        ("family", str(base / "photos" / "family"), 3600), ("nature", str(base / "photos" / "nature"), 21600)]
+    # albums first, then the shorthand; the same album object is shared by both screens
+    assert [s.name for s in config.screens["kids"].specs()] == ["family", None]
+    assert config.screens["kids"].specs()[0].path == specs[0].path
+
+
+def test_unknown_and_unused_albums():
+    d = albums_config()
+    d["screens"]["photos"]["albums"] = ["family", "holidays"]
+    with pytest.raises(ConfigError, match="unknown 'holidays'"):
+        parse_config(d)
+    assert parse_config(albums_config()).unused_albums() == []
+    d = albums_config()
+    d["albums"]["spare"] = {"path": "photos/spare"}
+    assert parse_config(d).unused_albums() == ["spare"]
+
+
+def test_gallery_needs_albums_or_a_source():
+    d = config_dict("photos")
+    d["screens"]["photos"] = {"type": "gallery", "albums": []}
+    with pytest.raises(ConfigError, match="needs 'albums'"):
+        parse_config(d)
+
+
+def test_album_name_is_the_source_identity(tmp_path):
+    """Favourites and history are keyed by source id: moving the album's folder keeps them."""
+    from inkydash.providers.registry import Providers
+
+    d = albums_config(family={"path": str(tmp_path / "old")})
+    d["screens"]["photos"]["albums"] = ["family"]
+    config = parse_config(d)
+    p = Providers(config, tmp_path / "state")
+    spec = config.screens["photos"].specs()[0]
+    assert p.gallery(spec.path, spec.rescan.total_seconds(), spec.name).id == "folder:family"
+    config.albums["family"].path = str(tmp_path / "somewhere" / "else")
+    spec = config.screens["photos"].specs()[0]
+    assert p.gallery(spec.path, spec.rescan.total_seconds(), spec.name).id == "folder:family"
+    p.close()
+
+
+def test_album_refs_in_the_schema():
+    s = json_schema()
+    assert s["$defs"]["GalleryOptions"]["properties"]["albums"]["x-ref"] == "albums"
+    assert "AlbumSpec" in s["$defs"] and "albums" in s["properties"]
