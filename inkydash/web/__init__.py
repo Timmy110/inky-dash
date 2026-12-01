@@ -358,7 +358,9 @@ class WebServer:
         p = self.config_path
         if p is None or not p.is_file():
             raise HttpError(404, "no config file")
-        return {"path": str(p), "text": p.read_text(encoding="utf-8"), "mtime": p.stat().st_mtime_ns}
+        # a string: nanoseconds don't fit in a JavaScript number, and a rounded value would
+        # look like a change on disk at save time
+        return {"path": str(p), "text": p.read_text(encoding="utf-8"), "mtime": str(p.stat().st_mtime_ns)}
 
     def check_config(self, text: str) -> list[str]:
         from inkydash import jsonc
@@ -374,17 +376,17 @@ class WebServer:
             return e.errors
         return []
 
-    def write_config(self, text: str, mtime: int | None) -> dict[str, Any]:
+    def write_config(self, text: str, mtime: str | None) -> dict[str, Any]:
         p = self.config_path
         if p is None or not p.is_file():
             raise HttpError(404, "no config file")
-        if mtime is not None and p.stat().st_mtime_ns != mtime:
+        if mtime is not None and str(p.stat().st_mtime_ns) != mtime:
             raise HttpError(409, "the config file changed since you loaded it: reload, then edit again")
         errors = self.check_config(text)
         if errors:
             return {"ok": False, "errors": errors}
         if text == p.read_text(encoding="utf-8"):
-            return {"ok": True, "mtime": p.stat().st_mtime_ns, "unchanged": True}
+            return {"ok": True, "mtime": str(p.stat().st_mtime_ns), "unchanged": True}
         backup = p.with_name(f"{p.name}.web-{time.strftime('%Y%m%d-%H%M%S')}.bak")
         backup.write_bytes(p.read_bytes())
         for old in sorted(p.parent.glob(f"{p.name}.web-*.bak"))[:-KEEP_BACKUPS]:
@@ -394,7 +396,7 @@ class WebServer:
         p.chmod(mode)
         log.info("web: config saved (backup %s)", backup.name)
         self.app.events.put("config-changed")
-        return {"ok": True, "mtime": p.stat().st_mtime_ns, "backup": backup.name}
+        return {"ok": True, "mtime": str(p.stat().st_mtime_ns), "backup": backup.name}
 
 
 # ---------------------------------------------------------------- HTTP plumbing
@@ -523,7 +525,7 @@ def _handler(web: WebServer) -> type[BaseHTTPRequestHandler]:
             elif route == ("PUT", "/api/config"):
                 body = self._body_json()
                 mtime = body.get("mtime")
-                self._json(web.write_config(str(body.get("text", "")), int(mtime) if mtime is not None else None))
+                self._json(web.write_config(str(body.get("text", "")), str(mtime) if mtime is not None else None))
             elif route == ("GET", "/api/log"):
                 self._json({"lines": list(web.logs.lines)})
             else:

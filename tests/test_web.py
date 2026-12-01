@@ -307,3 +307,12 @@ def test_show_now_prefers_the_most_specific_screen(folders_app, photos):
     c.json("POST", "/api/show", {"f": "nature/tree.jpg"})
     drain(folders_app)
     assert folders_app.override.screen == "photos"
+
+
+def test_config_mtime_survives_javascript_numbers(app):
+    """Nanosecond mtimes don't fit in a JS number (2**53); a rounded one must not block saving."""
+    c = Client(app.web.port)
+    current = c.json("GET", "/api/config")[1]
+    assert isinstance(current["mtime"], str)
+    status, r = c.json("PUT", "/api/config", {"text": current["text"] + "\n", "mtime": current["mtime"]})
+    assert status == 200 and r["ok"] and isinstance(r["mtime"], str)
