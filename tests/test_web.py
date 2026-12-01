@@ -169,7 +169,9 @@ def test_show_now_pins_the_photo_through_the_main_loop(app, photos):
     assert app.override is not None and app.override.screen == "photos"
     state = app.store.screen("photos")
     assert state["current"].endswith(":" + name)
-    assert state["slots"]["override:photos"] == state["current"]
+    # pinned to the slot it shows in: the schedule's own slot when photos is scheduled now,
+    # else "override:photos" (show_photo uses the real clock)
+    assert state["current"] in state["slots"].values()
 
 
 def test_actions_are_queued_and_checked(app):
