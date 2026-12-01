@@ -103,6 +103,18 @@ pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; o
 .f-add { margin-top: 8px; }
 .note { background: var(--warn-bg); border-radius: 7px; padding: 8px 12px; font-size: 13px; margin: 8px 0; }
 @media (max-width: 600px) { .f-row { grid-template-columns: 1fr; } .f-label { padding-top: 0; } }
+/* schedule overview */
+.sched-day { margin-top: 14px; }
+.sched-day h3 { font-size: 14px; margin: 0 0 6px; display: flex; gap: 6px; align-items: baseline; }
+.sched-row { display: grid; grid-template-columns: 120px 1fr; gap: 2px 12px; padding: 6px 8px; border-radius: 7px; }
+.sched-row + .sched-row { border-top: 1px solid var(--line); }
+.sched-row.past { opacity: .5; }
+.sched-row.now { background: color-mix(in srgb, var(--accent) 14%, transparent); border-top-color: transparent; }
+.sched-row .when { font-variant-numeric: tabular-nums; }
+.sched-row .what { font-weight: 600; }
+.sched-row .why { grid-column: 2; color: var(--muted); font-size: 13px; }
+.now-tag { background: var(--accent); color: var(--accent-fg); border-radius: 4px; font-size: 11px; padding: 0 5px; margin-left: 6px; font-weight: 600; }
+@media (max-width: 600px) { .sched-row { grid-template-columns: 96px 1fr; } }
 #login { position: fixed; inset: 0; background: var(--bg); display: none; align-items: center; justify-content: center; z-index: 5; }
 #login.on { display: flex; }
 #login form { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 24px; width: min(360px, 90vw); }
@@ -150,6 +162,18 @@ pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; o
       </div>
       <p class="muted">Changes reach the panel after a few seconds. A full refresh takes about 30 s.</p>
       <div class="errors" id="app-errors"></div>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">Schedule</h2>
+        <div class="seg" id="sched-range" role="group" aria-label="Days to show">
+          <button type="button" data-days="1" aria-current="true">Today</button>
+          <button type="button" data-days="2" aria-current="false">+ Tomorrow</button>
+          <button type="button" data-days="7" aria-current="false">7 days</button>
+        </div>
+      </div>
+      <div class="note" id="sched-note" hidden></div>
+      <div id="sched"><p class="muted">Loading…</p></div>
     </div>
   </section>
 
@@ -283,6 +307,7 @@ async function loadStatus() {
   sel.replaceChildren(...status.screens.map((s) => new Option(`${s.name} (${s.type})`, s.name)));
   if (cur) sel.value = cur;
   showScreen(status.shown);
+  if ($("#control").classList.contains("on")) loadSchedule().catch(() => {});
   $("#upload-hint").textContent = status.photos
     ? `Photo folder ${status.photos} · max ${status.max_upload_mb} MB each`
     : "No photo folder: add a gallery screen or set web.photos.";
@@ -304,6 +329,58 @@ $("#screen-img").addEventListener("load", (e) => {
   e.target.hidden = false;
   e.target.classList.toggle("portrait", e.target.naturalHeight > e.target.naturalWidth);
 });
+
+// ---------------------------------------------------------------- schedule overview
+let schedDays = 1;
+try { schedDays = +(localStorage.getItem("sched-days") || 1); } catch (e) {}
+
+async function loadSchedule() {
+  const s = await api("GET", `/api/schedule?days=${schedDays}`);
+  document.querySelectorAll("#sched-range button").forEach((b) => b.setAttribute("aria-current", String(+b.dataset.days === schedDays)));
+  const note = $("#sched-note");
+  const notes = [];
+  if (s.paused) notes.push("Updates are paused: the panel keeps its picture until you resume.");
+  if (s.alert) notes.push(`Traffic alert: ${s.alert} is shown instead of the schedule.`);
+  if (s.override) notes.push(`Manual choice: ${s.override.screen} is shown`
+    + (s.override.until ? ` until ${s.override.until}, when the schedule takes over again.` : "."));
+  note.replaceChildren();
+  if (notes.length) {
+    note.append(notes.join(" "));
+    if (s.override) {
+      const b = document.createElement("button"); b.className = "f-small"; b.style.marginLeft = "8px";
+      b.textContent = "Back to schedule"; b.onclick = () => act("resume_schedule");
+      note.append(b);
+    }
+  }
+  note.hidden = !notes.length;
+  const live = !s.override && !s.alert;
+  $("#sched").replaceChildren(...s.days.map((d) => {
+    const box = document.createElement("div"); box.className = "sched-day";
+    const h = document.createElement("h3"); h.append(d.label);
+    for (const k of d.kinds) { const t = document.createElement("span"); t.className = "tag"; t.textContent = k === "off" ? "day off" : k; h.append(t); }
+    box.append(h);
+    const rows = s.rows.filter((r) => r.day === d.date);
+    if (!rows.length) { const p = document.createElement("p"); p.className = "muted"; p.textContent = "Nothing starts this day."; box.append(p); }
+    for (const r of rows) {
+      const row = document.createElement("div");
+      const now = r.start <= s.now && s.now < r.end;
+      row.className = "sched-row" + (r.end <= s.now ? " past" : "") + (now && live ? " now" : "");
+      const when = document.createElement("div"); when.className = "when"; when.textContent = `${r.time} – ${r.end_time}`;
+      const what = document.createElement("div"); what.className = "what"; what.textContent = r.screens.join(" → ");
+      if (now && live) { const t = document.createElement("span"); t.className = "now-tag"; t.textContent = "now"; what.append(t); }
+      const why = document.createElement("div"); why.className = "why";
+      why.textContent = [r.rule ? `rule ${r.rule}` : "", r.detail].filter(Boolean).join(" · ");
+      row.append(when, what, why);
+      box.append(row);
+    }
+    return box;
+  }));
+}
+document.querySelectorAll("#sched-range button").forEach((b) => b.addEventListener("click", () => {
+  schedDays = +b.dataset.days;
+  try { localStorage.setItem("sched-days", String(schedDays)); } catch (e) {}
+  loadSchedule().catch((e) => toast(e.message));
+}));
 
 async function act(action) {
   try { await api("POST", "/api/action", { action }); toast("Sent"); setTimeout(loadStatus, 1500); }

@@ -389,3 +389,38 @@ def test_folders_report_their_albums(tmp_path, photos, monkeypatch):
     finally:
         a.web.stop()
         a.executor.shutdown(wait=True)
+
+
+# ---------------------------------------------------------------- schedule overview
+def test_schedule_overview(app):
+    c = Client(app.web.port)
+    status, s = c.json("GET", "/api/schedule?days=7")
+    assert status == 200 and len(s["days"]) == 7
+    rows = s["rows"]
+    assert rows and all(r["end"] > r["start"] for r in rows)
+    assert all(a["end"] == b["start"] for a, b in zip(rows, rows[1:], strict=False))   # no gaps
+    screens = set(app.config.screens)
+    assert all(set(r["screens"]) <= screens for r in rows)
+    # one row per rule activation: the evening rotation and the 30 min weather refreshes are each one row
+    evenings = [r for r in rows if r["rule"] == "evening"]
+    assert len(evenings) == 7 and evenings[0]["screens"] == ["weather", "photos"]
+    assert evenings[0]["detail"] == "rotates every 20m"
+    daytime = [r for r in rows if r["rule"] == "weather-daytime"]
+    assert daytime[0]["detail"] == "refresh every 30m" and daytime[0]["time"] == "06:00"
+    # the commute rule shows on weekdays only (fewer in a week with holidays)
+    from datetime import date
+
+    commute_days = {r["day"] for r in rows if r["rule"] == "weekday-commute"}
+    assert 1 <= len(commute_days) <= 5
+    assert all(date.fromisoformat(d).weekday() < 5 for d in commute_days)
+    assert s["override"] is None and s["paused"] is False
+
+
+def test_schedule_reports_a_manual_override(app):
+    from inkydash.app import utcnow
+
+    app.do_action("goto:status", "weather", utcnow())
+    s = Client(app.web.port).json("GET", "/api/schedule")[1]
+    assert len(s["days"]) == 1
+    assert s["override"]["screen"] == "status" and s["override"]["until"]
+    assert Client(app.web.port).json("GET", "/api/schedule?days=x")[0] == 400

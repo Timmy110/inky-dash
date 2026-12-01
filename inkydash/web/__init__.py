@@ -63,6 +63,12 @@ class LogBuffer(logging.Handler):
             pass
 
 
+def _dur(td) -> str:
+    from inkydash.util import format_duration
+
+    return format_duration(td)
+
+
 def _skipped(rel: Path) -> bool:
     """Hidden files and folders (in-progress uploads) and `prepare` preview folders."""
     return any(part.startswith(".") or part == "_preview" for part in rel.parts)
@@ -99,6 +105,7 @@ class WebServer:
         self.logs = LogBuffer()
         self.thumb_lock = threading.Lock()    # decode one image at a time: the Pi has 512 MB
         self._screen_cache: tuple[int, bytes] | None = None
+        self._schedule_cache: tuple[Any, list[dict[str, Any]], list[dict[str, Any]]] | None = None
         self.httpd = ThreadingHTTPServer((cfg.host, cfg.port), _handler(self))
         self.httpd.daemon_threads = True
         self.thread: threading.Thread | None = None
@@ -246,6 +253,57 @@ class WebServer:
             preview(im).save(buf, "PNG")
         self._screen_cache = (version, buf.getvalue())
         return self._screen_cache[1]
+
+    def schedule(self, days: int = 1) -> dict[str, Any]:
+        """What the schedule shows from local midnight today, one row per rule activation:
+        refreshes and rotation steps of the same trigger are one row. Cached per config and day."""
+        from datetime import UTC, datetime, timedelta
+        from datetime import time as dtime
+
+        a = self.app
+        config, sched, fmt = a.config, a.scheduler, a.renderer.fmt
+        days = max(1, min(int(days), 7))
+        today = datetime.now(sched.tz).date()
+        key = (id(config), today, days)
+        if self._schedule_cache and self._schedule_cache[0] == key:
+            day_list, rows = self._schedule_cache[1], self._schedule_cache[2]
+        else:
+            start = datetime.combine(today, dtime.min, tzinfo=sched.tz)
+            end = start + timedelta(days=days)
+            rules = {r.name: r for r in config.schedule}
+            rows = []
+            for t, d in sched.timeline(start, end):
+                if rows and rows[-1]["_key"] == (d.rule, d.trigger):
+                    continue                                   # a refresh or rotation step
+                rule = rules.get(d.rule) if d.rule else None
+                detail = []
+                if rule is None:
+                    detail.append("default screen")
+                else:
+                    if rule.screens:
+                        detail.append(f"rotates every {_dur(rule.rotate_every)}")
+                    if rule.when.refresh:
+                        detail.append(f"refresh every {_dur(rule.when.refresh)}")
+                rows.append({"_key": (d.rule, d.trigger), "start": t.timestamp(),
+                             "day": fmt.local(t).date().isoformat(), "time": fmt.time(t), "rule": d.rule,
+                             "screens": rule.targets if rule else [d.screen], "detail": ", ".join(detail)})
+            for i, r in enumerate(rows):
+                nxt = rows[i + 1]["start"] if i + 1 < len(rows) else end.timestamp()
+                r["end"] = nxt
+                r["end_time"] = fmt.time(datetime.fromtimestamp(nxt, UTC))
+                del r["_key"]
+            day_list = []
+            for i in range(days):
+                d = today + timedelta(days=i)
+                day_list.append({"date": d.isoformat(), "label": fmt.date_long(d), "kinds": sorted(sched.cal.kinds(d))})
+            self._schedule_cache = (key, day_list, rows)
+        override = None
+        if a.override:
+            override = {"screen": a.override.screen, "reason": a.override.reason,
+                        "until": fmt.time(a.override.until) if a.override.until else None}
+        alert = next((n for n, s in a.alerts.items() if s.active and not s.dismissed), None)
+        return {"days": day_list, "rows": rows, "override": override, "alert": alert, "paused": a.paused,
+                "now": time.time()}
 
     def photos(self) -> list[dict[str, Any]]:
         folder = self.photo_folder()
@@ -528,6 +586,12 @@ def _handler(web: WebServer) -> type[BaseHTTPRequestHandler]:
                 self._json(web.status())
             elif route == ("GET", "/api/folders"):
                 self._json({"folders": web.folders()})
+            elif route == ("GET", "/api/schedule"):
+                try:
+                    days = int(q.get("days", "1"))
+                except ValueError:
+                    raise HttpError(400, "days must be a number") from None
+                self._json(web.schedule(days))
             elif route == ("GET", "/api/photos"):
                 self._json({"photos": web.photos(), "folder": str(web.photo_folder() or "")})
             elif route == ("POST", "/api/photos"):
