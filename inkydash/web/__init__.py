@@ -42,7 +42,7 @@ MAX_DISCARD_BYTES = 256 << 20     # a refused body up to this size is read and d
 THUMB_SIZE = 320
 MAX_THUMBS = 500
 KEEP_BACKUPS = 10
-WEB_ACTIONS = {"next_screen", "prev_screen", "refresh", "resume_schedule", "status", "pause_toggle", "clean"}
+WEB_ACTIONS = {"refresh", "resume_schedule", "status", "pause_toggle", "clean"}
 FORMAT_EXT = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp", "HEIF": ".heic"}
 
 
