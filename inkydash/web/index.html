@@ -97,10 +97,24 @@ pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; o
 .f-card-body { padding: 0 12px 10px; }
 .f-controls { margin: 4px 0 8px; }
 .f-small { padding: 2px 8px; font-size: 13px; }
-.f-union { display: flex; flex-direction: column; gap: 6px; }
-.f-kind { align-self: flex-start; }
+.f-union { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.f-union > .f-object, .f-union > .f-list, .f-union > .f-map, .f-union > div { flex-basis: 100%; }
 .f-item { margin: 4px 0; }
 .f-add { margin-top: 8px; }
+.f-item > .f-inline, .f-item .f-controls, .f-nowrap { flex-wrap: nowrap; }
+.f-item .f-controls { margin: 0; }
+.f-label.f-inline { padding-top: 0; align-items: center; }
+.f-label .f-name { min-width: 0; flex: 1; }
+.f-changed { box-shadow: inset 3px 0 0 var(--accent); padding-left: 10px; }
+.f-row.f-changed .f-row.f-changed { box-shadow: none; padding-left: 0; }   /* mark the outermost row only */
+.f-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+         margin-left: 6px; vertical-align: middle; }
+.f-tag { font-weight: normal; font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px;
+         padding: 0 5px; margin-left: 8px; }
+.f-actions { position: sticky; bottom: 0; z-index: 1; background: var(--card); border-top: 1px solid var(--line);
+             margin: 12px -16px -16px; padding: 10px 16px; border-radius: 0 0 10px 10px; }
+.f-actions.dirty #config-state { color: var(--accent); font-weight: 600; }
+kbd { font: 12px var(--mono); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
 .note { background: var(--warn-bg); border-radius: 7px; padding: 8px 12px; font-size: 13px; margin: 8px 0; }
 @media (max-width: 600px) { .f-row { grid-template-columns: 1fr; } .f-label { padding-top: 0; } }
 /* control tab: panel and controls on the left, schedule on the right */
@@ -239,16 +253,17 @@ pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; o
         <textarea id="config" spellcheck="false" autocomplete="off" aria-label="config.json"></textarea>
       </div>
       <div class="errors" id="config-errors"></div>
-      <div class="row" style="margin-top:8px">
+      <p class="muted">Form and Text edit the same draft: switch any time before saving. Options marked
+        <em>default</em> aren't in the file; ↺ takes an option out again. A green bar marks what you changed since
+        loading. API keys stay in <code>.env</code>, which this page can't read: refer to them as
+        <code>"${NAME}"</code>. Saving (also <kbd>Ctrl</kbd>+<kbd>S</kbd>) keeps a backup next to the file and the
+        service reloads it within a few seconds.</p>
+      <div class="row f-actions" id="config-actions">
         <button id="check">Check</button>
         <button id="save" class="primary">Save</button>
         <button id="reload">Reload from Pi</button>
-        <span class="muted" id="config-state"></span>
+        <span class="muted" id="config-state" aria-live="polite"></span>
       </div>
-      <p class="muted">Form and Text edit the same draft: switch any time before saving. Options marked
-        <em>default</em> aren't in the file; ↺ takes a changed option out again. API keys stay in <code>.env</code>,
-        which this page can't read: refer to them as <code>"${NAME}"</code>. Saving keeps a backup next to the file
-        and the service reloads it within a few seconds.</p>
     </div>
   </section>
 

@@ -71,12 +71,22 @@
   const serialize = () => JSON.stringify(draft, null, 2) + "\n";
   const formDirty = () => draft !== null && JSON.stringify(draft) !== JSON.stringify(loadedData);
   const dirty = () => (mode === "text" ? textDirty : formDirty());
+  // differs from the file as loaded: the row gets a marker, cards and tabs a dot
+  const isChanged = (path) => loadedData !== null
+    && JSON.stringify(get(path)) !== JSON.stringify(get(path, loadedData));
+  const changedClass = (cls, path) => (isChanged(path) ? `${cls} f-changed` : cls);
 
   function changed() {
     if (mode === "form") formEdited = true;
-    $("#config-state").textContent = dirty() ? "unsaved" : "";
+    showDirty();
     clearTimeout(checkTimer);
     checkTimer = setTimeout(liveCheck, 600);
+  }
+
+  function showDirty() {
+    const d = dirty();
+    $("#config-state").textContent = d ? "unsaved changes" : "";
+    $("#config-actions").classList.toggle("dirty", d);
   }
 
   // ---------------------------------------------------------------- schema helpers
@@ -172,7 +182,7 @@
     const help = node.description ? el("div", { class: "f-help" }, node.description) : null;
     const widget = render1(node, path, value, { required, key });
     const block = isObject(node) && !node.union && !node.oneOf || node.type === "array" && !isChoiceList(node);
-    return el("div", { class: block ? "f-row f-block" : "f-row" },
+    return el("div", { class: changedClass(block ? "f-row f-block" : "f-row", path) },
       el("label", { class: "f-label" }, label(key), required ? el("span", { class: "f-req" }, " *") : null,
          badge, reset),
       el("div", { class: "f-widget" }, widget, help, err));
@@ -355,7 +365,8 @@
     const key = pathStr(path);
     const d = el("details", { class: "f-card", ontoggle: (e) => openState.set(key, e.target.open) });
     d.open = openState.get(key) ?? false;
-    d.append(el("summary", {}, title), el("div", { class: "f-card-body" }, controls, body));
+    const dot = isChanged(path) ? el("span", { class: "f-dot", title: "changed" }) : null;
+    d.append(el("summary", {}, title, dot), el("div", { class: "f-card-body" }, controls, body));
     const err = el("div", { class: "f-error" });
     fields.set(key, err);
     d.querySelector(".f-card-body").prepend(err);
@@ -367,7 +378,9 @@
     const itemNode = node.additionalProperties === true ? { type: "string" } : node.additionalProperties || { type: "string" };
     const entries = Object.entries(value || {});
     const box = el("div", { class: "f-map" });
-    const scalar = !isObject(resolve(itemNode)) || resolve(itemNode).union;
+    // screens are a oneOf without a "type": they still get a card
+    const resolved = resolve(itemNode);
+    const scalar = resolved.union || !(isObject(resolved) || resolved.oneOf);
     for (const [name] of entries) {
       const child = [...path, name];
       const rename = el("input", { type: "text", value: name, class: "f-name", onchange: (e) => {
@@ -376,19 +389,20 @@
         if (to in value) { toast(`"${to}" already exists`); e.target.value = name; return; }
         renameKey(path, name, to); render();
       } });
-      const del = el("button", { type: "button", class: "danger f-small", onclick: () => {
+      const del = el("button", { type: "button", class: "danger f-small", title: `delete "${name}"`, onclick: () => {
         if (!confirm(`Delete "${name}"?`)) return;
         delete get(path)[name]; changed(); render();
-      } }, "Delete");
+      } }, scalar ? "✕" : "Delete");
       if (scalar) {
         const err = el("div", { class: "f-error" });
         fields.set(pathStr(child), err);
-        box.append(el("div", { class: "f-row" }, el("div", { class: "f-label" }, rename),
-          el("div", { class: "f-widget" }, el("span", { class: "f-inline" }, render1(resolve(itemNode), child, get(child), { required: true }), del), err)));
+        box.append(el("div", { class: changedClass("f-row", child) },
+          el("div", { class: "f-label f-inline f-nowrap" }, rename, del),
+          el("div", { class: "f-widget" }, render1(resolved, child, get(child), { required: true }), err)));
       } else {
         const v = get(child);
-        const sub = v && v.type ? ` · ${v.type}` : "";
-        box.append(card(child, `${name}${sub}`, render1(resolve(itemNode), child, v, { required: true }),
+        const sub = v && v.type && v.type !== name ? el("span", { class: "f-tag" }, v.type) : null;
+        box.append(card(child, [name, sub], render1(resolved, child, v, { required: true }),
                         el("div", { class: "row f-controls" }, el("span", { class: "muted" }, "Name"), rename, del)));
       }
     }
@@ -564,9 +578,11 @@
   function renderTabs() {
     const counts = {};
     for (const e of errors) counts[sectionOf(e.path[0])] = (counts[sectionOf(e.path[0])] || 0) + 1;
-    $("#form-tabs").replaceChildren(...SECTIONS.map(([id, name]) => el("button", {
+    $("#form-tabs").replaceChildren(...SECTIONS.map(([id, name, keys]) => el("button", {
       type: "button", "aria-current": id === section ? "true" : "false",
-      onclick: () => { section = id; render(); } }, name, counts[id] ? el("span", { class: "f-count" }, String(counts[id])) : null)));
+      onclick: () => { section = id; render(); window.scrollTo(0, 0); } }, name,
+      keys.some((k) => isChanged([k])) ? el("span", { class: "f-dot", title: "changed" }) : null,
+      counts[id] ? el("span", { class: "f-count" }, String(counts[id])) : null)));
   }
 
   // ---------------------------------------------------------------- errors
@@ -626,6 +642,7 @@
     $("#config").value = c.text; textDirty = false;
     $("#config-path").textContent = c.path;
     $("#config-state").textContent = "";
+    $("#config-actions").classList.remove("dirty");
     errors = [];
     const p = await api("POST", "/api/config/parse", { text: c.text });
     if (p.errors) {
@@ -659,7 +676,7 @@
     document.querySelectorAll("#mode button").forEach((b) => b.setAttribute("aria-current", String(b.dataset.mode === mode)));
     $("#comments-note").hidden = !(mode === "form" && comments);
     if (mode === "form") { render(); liveCheck(); } else showErrors();
-    $("#config-state").textContent = dirty() ? "unsaved" : "";
+    showDirty();
   }
 
   async function save() {
@@ -683,6 +700,7 @@
       const p = await api("POST", "/api/config/parse", { text });
       if (p.data) { draft = p.data; loadedData = clone(p.data); comments = p.comments; }
       errors = [];
+      $("#config-actions").classList.remove("dirty");
       $("#config-state").textContent = r.unchanged ? "no changes" : `saved · backup ${r.backup}`;
       toast(r.unchanged ? "Nothing changed" : "Saved: reloading on the Pi");
       if (mode === "form") render(); else showErrors();
@@ -703,7 +721,13 @@
 
   // ---------------------------------------------------------------- wiring
   const editor = $("#config");
-  editor.addEventListener("input", () => { textDirty = true; $("#config-state").textContent = "unsaved"; });
+  editor.addEventListener("input", () => { textDirty = true; showDirty(); });
+  document.addEventListener("keydown", (e) => {     // Ctrl+S / Cmd+S saves while the Settings tab is open
+    if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "s" || !$("#settings").classList.contains("on")) return;
+    e.preventDefault();
+    document.activeElement?.blur?.();               // commits a field that's still being typed in
+    setTimeout(save, 0);
+  });
   editor.addEventListener("keydown", (e) => {        // Tab indents instead of leaving the editor
     if (e.key !== "Tab" || e.shiftKey) return;
     e.preventDefault(); document.execCommand("insertText", false, "  ");
