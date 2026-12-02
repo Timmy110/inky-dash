@@ -117,6 +117,16 @@ pre#log { font: 12px/1.4 var(--mono); white-space: pre-wrap; max-height: 70vh; o
 kbd { font: 12px var(--mono); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
 .note { background: var(--warn-bg); border-radius: 7px; padding: 8px 12px; font-size: 13px; margin: 8px 0; }
 @media (max-width: 600px) { .f-row { grid-template-columns: 1fr; } .f-label { padding-top: 0; } }
+/* controls card: a label column and a row of buttons per group */
+.ctl { display: grid; grid-template-columns: 80px 1fr; gap: 12px 12px; align-items: center; margin-top: 14px; }
+.ctl-label { color: var(--muted); font-size: 13px; }
+.ctl select { flex: 1; min-width: 0; max-width: 320px; }
+.ctl [data-action$="_screen"] { font-size: 18px; line-height: 1; padding: 6px 12px 8px; }
+.ctl button.busy { opacity: .6; cursor: progress; }
+.pill { font-size: 12px; font-weight: 600; border-radius: 10px; padding: 2px 10px; border: 1px solid var(--line); color: var(--muted); }
+.pill.manual { border-color: var(--accent); color: var(--accent); }
+.pill.paused { background: var(--warn-bg); border-color: transparent; color: var(--fg); }
+@media (max-width: 600px) { .ctl { grid-template-columns: 1fr; gap: 4px; } .ctl .row { margin-bottom: 8px; } }
 /* control tab: panel and controls on the left, schedule on the right */
 .control-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); gap: 16px; }
 .control-grid > div { min-width: 0; }
@@ -173,21 +183,31 @@ kbd { font: 12px var(--mono); border: 1px solid var(--line); border-radius: 4px;
       <p class="muted" id="screen-caption">Nothing shown since this version was installed.</p>
     </div>
     <div class="card">
-      <h2>Controls</h2>
-      <div class="row">
-        <button data-action="refresh">Refresh</button>
-        <button data-action="resume_schedule">Back to schedule</button>
-        <button data-action="pause_toggle" id="pause">Pause</button>
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">Controls</h2>
+        <span class="pill" id="mode-pill">…</span>
       </div>
-      <div class="row" style="margin-top:12px">
-        <select id="screens" aria-label="Screen"></select>
-        <button id="goto" class="primary">Show screen</button>
+      <div class="ctl">
+        <div class="ctl-label">Show</div>
+        <div class="row">
+          <button data-action="prev_screen" title="previous screen in the list">‹</button>
+          <select id="screens" aria-label="Screen"></select>
+          <button data-action="next_screen" title="next screen in the list">›</button>
+          <button id="goto" class="primary">Show</button>
+        </div>
+        <div class="ctl-label">Schedule</div>
+        <div class="row">
+          <button data-action="resume_schedule" id="resume" title="drop the manual choice and follow the schedule">Back to schedule</button>
+          <button data-action="pause_toggle" id="pause" title="keep the current picture; the schedule stops changing it">Pause updates</button>
+        </div>
+        <div class="ctl-label">Panel</div>
+        <div class="row">
+          <button data-action="refresh" title="draw the current screen again with fresh data">Refresh now</button>
+          <button data-action="status" title="Wi-Fi, IP address, memory, errors">Status screen</button>
+          <button data-action="clean" id="clean" title="cycles the panel through its colours to clear ghosting; takes about a minute">Anti-ghosting clean</button>
+        </div>
       </div>
-      <div class="row" style="margin-top:12px">
-        <button data-action="status">Status screen</button>
-        <button data-action="clean">Anti-ghosting clean</button>
-      </div>
-      <p class="muted">Changes reach the panel after a few seconds. A full refresh takes about 30 s.</p>
+      <p class="muted" id="ctl-note">Changes reach the panel after a few seconds. A full refresh takes about 30 s.</p>
       <div class="errors" id="app-errors"></div>
     </div>
    </div>
@@ -334,10 +354,16 @@ async function loadStatus() {
   const extra = [status.override ? "manual" : "on schedule", status.paused ? "PAUSED" : ""].filter(Boolean);
   $("#state").textContent = `${where} · ${extra.join(" · ")}`;
   $("#pause").textContent = status.paused ? "Resume updates" : "Pause updates";
+  $("#pause").classList.toggle("primary", status.paused);
+  $("#resume").disabled = !status.override;
+  const pill = $("#mode-pill");
+  pill.textContent = status.paused ? "Paused" : status.override ? "Manual choice" : "On schedule";
+  pill.className = "pill" + (status.paused ? " paused" : status.override ? " manual" : "");
   $("#app-errors").textContent = status.errors.join("\n");
-  const sel = $("#screens"), cur = sel.value;
-  sel.replaceChildren(...status.screens.map((s) => new Option(`${s.name} (${s.type})`, s.name)));
-  if (cur) sel.value = cur;
+  // the list follows what's on the panel until you pick something yourself
+  const sel = $("#screens"), cur = screenPicked ? sel.value : status.screen;
+  sel.replaceChildren(...status.screens.map((s) => new Option(s.name === s.type ? s.name : `${s.name} (${s.type})`, s.name)));
+  if (cur && status.screens.some((s) => s.name === cur)) sel.value = cur;
   showScreen(status.shown);
   if ($("#control").classList.contains("on")) loadSchedule().catch(() => {});
   $("#upload-hint").textContent = status.photos
@@ -421,12 +447,32 @@ document.querySelectorAll("#sched-range button").forEach((b) => b.addEventListen
   loadSchedule().catch((e) => toast(e.message));
 }));
 
-async function act(action) {
-  try { await api("POST", "/api/action", { action }); toast("Sent"); setTimeout(loadStatus, 1500); }
-  catch (e) { toast(e.message); }
+const SENT = {
+  refresh: "Refreshing: about 30 s", resume_schedule: "Back on schedule", status: "Showing the status screen",
+  clean: "Cleaning: about a minute", next_screen: "Next screen", prev_screen: "Previous screen",
+};
+let screenPicked = false;
+
+async function act(action, button) {
+  if (button) { button.classList.add("busy"); button.disabled = true; }
+  try {
+    await api("POST", "/api/action", { action });
+    toast(action.startsWith("goto:") ? `Showing ${action.slice(5)}: about 30 s`
+      : action === "pause_toggle" ? (status && status.paused ? "Resuming updates" : "Updates paused")
+      : SENT[action] || "Sent");
+    if (action !== "goto:" + $("#screens").value) screenPicked = false;   // next/prev/back: follow the panel again
+    setTimeout(loadStatus, 1500);
+  } catch (e) { toast(e.message); }
+  finally {
+    if (button) setTimeout(() => { button.classList.remove("busy"); button.disabled = false; loadStatus().catch(() => {}); }, 1500);
+  }
 }
-document.querySelectorAll("[data-action]").forEach((b) => b.addEventListener("click", () => act(b.dataset.action)));
-$("#goto").addEventListener("click", () => act("goto:" + $("#screens").value));
+document.querySelectorAll("[data-action]").forEach((b) => b.addEventListener("click", () => {
+  if (b.dataset.action === "clean" && !confirm("Run an anti-ghosting clean? The panel flashes through its colours for about a minute.")) return;
+  act(b.dataset.action, b);
+}));
+$("#screens").addEventListener("change", () => { screenPicked = true; });
+$("#goto").addEventListener("click", (e) => act("goto:" + $("#screens").value, e.currentTarget));
 
 // ---------------------------------------------------------------- photos
 function fmtSize(n) { return n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.round(n / 1e3) + " kB"; }

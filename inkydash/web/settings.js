@@ -183,7 +183,9 @@
     const widget = render1(node, path, value, { required, key });
     const block = isObject(node) && !node.union && !node.oneOf || node.type === "array" && !isChoiceList(node);
     return el("div", { class: changedClass(block ? "f-row f-block" : "f-row", path) },
-      el("label", { class: "f-label" }, label(key), required ? el("span", { class: "f-req" }, " *") : null,
+      el("label", { class: "f-label" }, label(key),
+         required && (value === undefined || value === null || value === "")
+           ? el("span", { class: "f-req", title: "required" }, " *") : null,
          badge, reset),
       el("div", { class: "f-widget" }, widget, help, err));
   }

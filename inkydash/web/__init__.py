@@ -43,7 +43,7 @@ MAX_DISCARD_BYTES = 256 << 20     # a refused body up to this size is read and d
 THUMB_SIZE = 320
 MAX_THUMBS = 500
 KEEP_BACKUPS = 10
-WEB_ACTIONS = {"refresh", "resume_schedule", "status", "pause_toggle", "clean"}
+WEB_ACTIONS = {"refresh", "resume_schedule", "status", "pause_toggle", "clean", "next_screen", "prev_screen"}
 STATIC = {"/settings.js": "text/javascript; charset=utf-8"}    # files next to index.html, by URL
 FORMAT_EXT = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp", "HEIF": ".heic"}
 
